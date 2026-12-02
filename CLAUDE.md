@@ -124,7 +124,9 @@ g1/session.py      g1 start's engine (Session: mode, mic/speaker/camera/lidar, t
                    realtime: LIVE_MECHANICS, live_tools, _live_call -> _act; the fallback)
 g1/voice/          g1 start's live voice: Voice (the process handle, events), child (the spawned process: MicSocket on the
                    mic multicast, Player -> PlayStream, serve), openai_live (GPT-Live: session_start, DuplexCore),
-                   openai_realtime (session_update, LiveCore: events in and out)
+                   openai_realtime (session_update, LiveCore: events in and out); for development (python -m):
+                   replay (a clip through an engine, no robot: what it heard, said, delegated, and how fast),
+                   probe (on the Jetson: the mic multicast to a wav; PlayStream in pieces, the echo, PlayStop)
 g1/knowledge.py    g1 start's knowledge base (knowledge/: SOUL.md by people, MEMORY.md by the robot, sessions/DATE.md;
                    the prompt's soul and memory, remember/forget, the daily log, the /save distill)
 g1/console.py      g1 start's terminal (prompt_toolkit in its own thread: input box, status line, / completion;
