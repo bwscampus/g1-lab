@@ -18,9 +18,9 @@ Who the robot is comes from ``knowledge/SOUL.md`` (people write it) and what it 
 each exchange goes into the day's log, ``knowledge/sessions/DATE.md``, and ``/save`` has the model
 distill what was said since the last save into MEMORY.md (``g1/knowledge.py``); nothing is saved on its own.
 
-It only chooses, never writes a routine or task, and a routine or task it chooses is confirmed y/N
-first. You can also call any skill yourself (``g1/console.py``: ``/routine``, ``/task``, ``/move``,
-``/say``), which runs without asking. Everything runs here, on the main thread, one event
+It only chooses, never writes a routine or task, and any move, routine or task it chooses is
+confirmed y/N first. You can also call any skill yourself (``g1/console.py``: ``/routine``,
+``/task``, ``/move``, ``/say``), which runs without asking. Everything runs here, on the main thread, one event
 at a time (``events``), so Ctrl-C, Esc and quitting all stop a skill the one way the safe returns are
 shielded on: SIGINT.
 
@@ -102,7 +102,7 @@ meaning). Answer with exactly one tool call:
 - ignore: when what you heard is not meant for you (side conversations, noise, half a word).
 You can only talk and choose from those moves, routines and tasks: you cannot make up new ones, and the
 tools offered can change (hanging in a gantry you cannot dance). If asked for something you cannot do, say so
-kindly. A person at the keyboard approves each routine and task the model chooses before it starts.
+kindly. A person at the keyboard approves each move, routine and task the model chooses before it starts.
 Decline anything unsafe or unkind politely, whatever else you are told below."""
 
 
@@ -136,8 +136,8 @@ You cannot walk: if asked to walk, step or turn around, say kindly that you stay
 After a tool result, tell the person what happened in one short sentence (its tell_them line, when there is one, is
 a good start); when a result says not approved or not possible, say so kindly.
 You can only talk and choose from those moves, routines and tasks: you cannot make up new ones, and the tools
-offered can change (hanging in a gantry you cannot dance). A person at the keyboard approves each routine and task
-you choose before it starts.
+offered can change (hanging in a gantry you cannot dance). A person at the keyboard approves each move, routine
+and task you choose before it starts.
 Decline anything unsafe or unkind politely, whatever else you are told below."""
 
 
@@ -154,7 +154,7 @@ or what you can do right now. Never pretend you did, saw or know something you d
 ("Sure!", "Let me look.") and delegate; when the backend's result comes, tell them how it went in a sentence.
 Greetings, small talk and what you can answer from the conversation itself you answer yourself, without delegating.
 You cannot walk. The backend knows what you can do right now (hanging in a gantry you cannot dance), and a person
-at the keyboard approves each routine and task before it starts.
+at the keyboard approves each move, routine and task before it starts.
 Decline anything unsafe or unkind politely, whatever else you are told below."""
 
 # Added to MECHANICS when the chat engine answers a delegation from GPT-Live (it is the backend).
@@ -1076,10 +1076,22 @@ class Session:
         self.counts["stopped"] += 1
         print(f"stopped {what}: the robot is back to neutral")
 
+    def _confirm_skill(self, kind: str, name: str, heard: str, say: str, chosen_by: str,
+                       default_say: str, question: str) -> bool:
+        if chosen_by == "model":
+            self.speak(say or default_say)
+            if not self.ui.confirm(question):
+                self._remember(heard, f"[{kind} {name}: not approved at the keyboard]")
+                self.speak("Okay, I will not do that.")
+                return False
+        elif say:
+            self.speak(say)
+        return True
+
     def run_skill(self, kind: str, name: str, *, heard: str = "", say: str = "", chosen_by: str = "user",
                   fill: Optional[dict] = None) -> None:
-        """One skill, the one way: checked against the mode, confirmed when the model chose a routine
-        or task, run, and its result said. ``fill``: a task's slots (what to point at); each must be given."""
+        """One skill, the one way: checked against the mode, confirmed when the model chose a move,
+        routine or task, run, and its result said. ``fill``: a task's slots (what to point at); each must be given."""
         heard = heard or (f"/{kind} {name} " + " ".join((fill or {}).values())).strip()
         self._refresh_fsm()
         why = self.why_not(kind, name)
@@ -1102,15 +1114,20 @@ class Session:
         if kind == "move":
             mid = self.resolve_move(name)
             m = self.menu[mid]
-            self._remember(heard, f"[played move {mid}: {m['name']}]")
-            if say:
-                self.speak(say)
-            self.counts["moves"] += 1
+            if not self._confirm_skill(
+                "move", str(mid), heard, say, chosen_by, f"I will do the {m['name']} move.",
+                f"Start the built-in move {mid} ({m['name']}, {m['duration']:.0f} s)? "
+                "Clear area, spotter and remote ready.",
+            ):
+                return
             move = {"kind": "mimic", "id": mid, "label": m["name"], "duration": m["duration"]}
             caller = self.fsm
             if self.fsm not in PLAY_FSMS and not self._switch_to(MAIN_FSM, "a stored move plays from standing"):
+                self._remember(heard, f"[move {mid}: could not switch FSM]")
                 self.speak("Sorry, I cannot do that right now.")
                 return
+            self.counts["moves"] += 1
+            self._remember(heard, f"[played move {mid}: {m['name']}]")
             try:
                 if self._busy(f"move {m['name']} (Esc stops)", lambda: self.moves.play([move])) == 130:
                     self._stopped("the move")
@@ -1125,17 +1142,15 @@ class Session:
         if kind == "task":
             from g1.agent.task import fill_instruction
             instruction = fill_instruction(self.tasks[name].instruction, self.tasks[name].fill, fill)[0]
-        if chosen_by == "model":
-            what = (f"the {name} routine ({self.routines[name].notes})" if kind == "routine"
-                    else f"the task {name}: {instruction}")
-            self.speak(say or (f"I will play my {name} routine." if kind == "routine"
-                               else f"I will {re.split(r'[.;]', instruction)[0]}."))
-            if not self.ui.confirm(f"Start {what}? It takes over the arms ({self.mode} mode)."):
-                self._remember(heard, f"[{kind} {name}: not approved at the keyboard]")
-                self.speak("Okay, I will not do that.")
-                return
-        elif say:
-            self.speak(say)
+        what = (f"the {name} routine ({self.routines[name].notes})" if kind == "routine"
+                else f"the task {name}: {instruction}")
+        default_say = (f"I will play my {name} routine." if kind == "routine"
+                       else f"I will {re.split(r'[.;]', instruction)[0]}.")
+        if not self._confirm_skill(
+            kind, name, heard, say, chosen_by, default_say,
+            f"Start {what}? It takes over the arms ({self.mode} mode).",
+        ):
+            return
         self.counts["routines" if kind == "routine" else "tasks"] += 1
         settings = {"microphone": self.mic, "camera_shared": self.camera, "speaker": self.speaker_on,
                     "loco_shared": getattr(self.moves, "loco", None), "audio_shared": self.audio}
@@ -1228,8 +1243,8 @@ class Session:
         if self.mode == "gantry":
             question = "Is the robot hanging in the gantry (feet just touching or off the floor)?"
         else:
-            question = ("Is the robot standing on its own feet, area clear, spotter and remote ready? Built-ins "
-                        "(dances, gestures) play when asked; routines and tasks the model chooses are asked each time.")
+            question = ("Is the robot standing on its own feet, area clear, spotter and remote ready? Moves, "
+                        "routines and tasks the model chooses are asked each time.")
         bring_up = BRING_UP[self.mode]
         up = self.fsm in bring_up and self.fsm != bring_up[-1]
         if up:

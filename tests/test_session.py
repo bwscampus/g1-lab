@@ -161,13 +161,16 @@ def test_with_the_speaker_off_replies_are_printed_never_said_and_runs_follow_it(
 
 
 def test_chat_says_moves_ignores_and_survives_a_model_error():
+    ui = ScriptedUI(True)
     s, _, _ = make(("say", {"text": "I am about one point three metres tall."}),
                    ("move", {"move_id": 604, "say": "Here is my robot dance!"}),
                    ("ignore", {"reason": "side chatter"}),
                    ("move", {"move_id": 401}),                      # not allowed: nothing moves
-                   RuntimeError("network down"))
+                   RuntimeError("network down"),
+                   ui=ui)
     s.chat("how tall are you")
     s.chat("can you dance")
+    assert len(ui.asked) == 1 and "604" in ui.asked[0] and "mechanical dance" in ui.asked[0]
     assert s.moves.loco.calls == [550604, 200] and s.moves.loco.fsm == 200     # 802 after it: back to the caller's 200
     s.chat("no I was talking to her")
     s.chat("lie down")
@@ -203,9 +206,14 @@ def test_a_routine_and_a_task_the_model_chooses_are_confirmed_run_and_reported()
 
 def test_no_at_the_keyboard_moves_nothing():
     runner = Runner()
-    s, _, _ = make(("play_routine", {"name": "tpose"}), runner=runner, ui=ScriptedUI(False))
+    s, _, _ = make(("play_routine", {"name": "tpose"}), ("move", {"move_id": 604}),
+                   runner=runner, ui=ScriptedUI(False, False))
     s.chat("do a T-pose")
     assert runner.runs == [] and s.audio.said[-1] == "Okay, I will not do that." and s.moves.loco.calls == []
+    s.chat("do a dance")
+    assert s.moves.loco.calls == [] and s.counts["moves"] == 0
+    assert s.audio.said[-2:] == ["I will do the mechanical dance move.", "Okay, I will not do that."]
+    assert "[move 604: not approved at the keyboard]" in [h["content"] for h in s.history]
 
 
 # -- direct commands ----------------------------------------------------------------------------
@@ -741,11 +749,15 @@ def test_the_live_voice_gets_the_menu_without_say_and_rules_to_decide_fast(capsy
 
 
 def test_a_live_tool_call_runs_the_one_way_and_its_result_goes_back(capsys):
-    s, voices, _ = live()
+    s, voices, _ = live(ui=ScriptedUI(True, False))
     out = call(s, "move", move_id=516)
     assert out[:2] == ("tool_result", "call_9") and out[4] is True                   # the model then speaks
     assert "played move 516" in out[2]["result"] and s.counts["moves"] == 1
+    assert "516" in s.ui.asked[0]
     assert s.audio.said == [] and voices[0].muted is False                            # never TtsMaker; unmuted after
+    out = call(s, "move", move_id=516)                                                # no at the keyboard
+    assert "not approved" in out[2]["result"] and out[2]["tell_them"] == "Okay, I will not do that."
+    assert s.counts["moves"] == 1
     s.mode = "gantry"
     out = call(s, "move", move_id=516)
     assert "not possible now" in out[2]["result"] and out[2]["tell_them"] == "Sorry, I cannot do that right now."
@@ -846,7 +858,7 @@ def said(s, *deltas, who="user_delta"):
 
 
 def test_gpt_live_talks_and_the_backend_decides():
-    s, v = duplex(("move", {"move_id": 516}))
+    s, v = duplex(("move", {"move_id": 516}), ui=ScriptedUI(True))
     assert "delegate" in v.instructions and "Never pretend" in v.instructions and "voice gpt-live" in s.status()
     said(s, "can you ", "bow for us")
     said(s, "Sure!", who="robot_delta")
@@ -854,6 +866,7 @@ def test_gpt_live_talks_and_the_backend_decides():
     asked = s.backend.asked[0]
     assert asked[-1] == {"role": "user", "content": "can you bow for us"}
     assert "You are the robot's backend" in asked[0]["content"] and "say" in s.backend.tools[0]   # the whole menu
+    assert "516" in s.ui.asked[0]
     assert s.counts["moves"] == 1 and s.model.asked == []                       # Sol decided, not the chat model
     assert v.sent[-1][0] == "thinking" and v.sent[-1][1] == "del_1" and "played move 516" in v.sent[-1][2]
     assert s.audio.said == [] and s.model is not s.backend and s._delegation is None

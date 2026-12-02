@@ -327,7 +327,7 @@ For each thing said or typed the model (`configs/model.json`) makes one choice:
   results. Only the chat searches; a task never does;
 * `ignore`: not meant for it.
 
-It only chooses: it never writes a routine or a task. A routine or task **the model** chooses is
+It only chooses: it never writes a routine or a task. A move, routine or task **the model** chooses is
 confirmed at the keyboard (`y` then Enter; anything else or Esc is no). **You** can call any skill
 directly, without the model and without the question:
 
