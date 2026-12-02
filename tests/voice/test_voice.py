@@ -272,6 +272,13 @@ def test_the_voice_process_starts_talks_and_closes():
         Voice("lo0", 1, "rules", [], got.append, target=failing_child, timeout=20).start()
 
 
+def test_the_voice_names_its_model_for_either_engine():
+    """What the session prints at the start (a KeyError there once crashed g1 start on the robot)."""
+    for engine, key in (("gpt-live", "live_model"), ("realtime", "realtime_model")):
+        v = Voice("eth0", 0, "rules", [], lambda m: None, settings={**VOICE_SETTINGS, "engine": engine})
+        assert v.model == VOICE_SETTINGS[key] and v.settings["voice"] == VOICE_SETTINGS["voice"]
+
+
 def test_the_live_voice_needs_its_keys_and_a_live_engine(monkeypatch):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     gpt_live, realtime = {**VOICE_SETTINGS, "engine": "gpt-live"}, {**VOICE_SETTINGS, "engine": "realtime"}
@@ -330,13 +337,13 @@ def test_gpt_live_events_reach_the_player_and_the_session():
     core.on_server({"type": "session.output_audio.delta", "delta": base64.b64encode(pcm).decode()})
     assert player.calls == ["begin", "end", "end"] and player.fed == 2 * len(pcm)   # one stream while it plays
     core.on_server({"type": "session.input_transcript.delta", "delta": "can you ", "start_ms": 0, "end_ms": 300})
-    core.on_server({"type": "session.output_transcript.delta", "delta": "Sure!"})
+    core.on_server({"type": "session.output_transcript.delta", "delta": "Sure!", "start_ms": 400, "end_ms": 600})
     core.on_server({"type": "session.delegation.created", "delegation": {"id": "del_7", "type": "delegation",
                                                                         "target": "client"}})
     core.on_server({"type": "session.thinking.appended", "client_event_id": "g1_1"})
     core.on_server({"type": "error", "error": {"code": "bad_delegation", "message": "unknown id"}})
     core.on_server({"type": "session.closed", "reason": "idle"})
-    assert emitted == [("ready",), ("user_delta", "can you "), ("robot_delta", "Sure!"), ("delegation", "del_7"),
+    assert emitted == [("ready",), ("user_delta", "can you ", 0), ("robot_delta", "Sure!", 400), ("delegation", "del_7"),
                        ("error", "bad_delegation: unknown id"), ("closed", "idle")]
     assert sent == []
 

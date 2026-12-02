@@ -258,8 +258,8 @@ class Console:
 
     def close(self) -> None:
         app, self.app = self.app, None
-        if app is not None and app.is_running:
-            app.loop.call_soon_threadsafe(app.exit) if app.loop else None
+        if app is not None:
+            exit_app(app)
         if self._thread is not None:
             self._thread.join(timeout=2.0)
 
@@ -351,12 +351,23 @@ def build_app(console: Console, *, input=None, output=None, history: Optional[Pa
 
     def watch_quit():                                    # the session ended: close the screen
         console.session.quit.wait()
-        try:
-            app.loop.call_soon_threadsafe(app.exit) if app.loop else None
-        except RuntimeError:
-            pass
+        exit_app(app)
     threading.Thread(target=watch_quit, name="g1-console-quit", daemon=True).start()
     return app
+
+
+def exit_app(app) -> None:
+    """Close the screen, once: the session ending and ``Console.close`` both ask, and a second
+    ``Application.exit`` raises (it printed "Return value already set" on the way out)."""
+    def close() -> None:
+        future = getattr(app, "future", None)
+        if app.is_running and (future is None or not future.done()):
+            app.exit()
+    try:
+        if app.loop is not None:
+            app.loop.call_soon_threadsafe(close)
+    except RuntimeError:                                 # the loop is already closed
+        pass
 
 
 def quit_on_signals(console: Console) -> None:

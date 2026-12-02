@@ -55,6 +55,7 @@ class Voice:
         from g1.voice import openai_realtime as rt
         self.settings = settings
         self.engine = settings["engine"]
+        self.model = settings["live_model"] if self.engine == "gpt-live" else settings["realtime_model"]
         if self.engine == "gpt-live":
             url, start = live.URL, live.session_start(settings, instructions)
         else:
