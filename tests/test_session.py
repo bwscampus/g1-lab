@@ -684,7 +684,7 @@ class FakeVoice:
         self.engine = engine
         self.instructions, self.tools, self.on_event = instructions, tools, on_event
         self.muted, self.speaker_on, self.alive, self.speaking = muted, speaker_on, True, False
-        self.sent, self.settings = [], {"model": "gpt-realtime-test", "voice": "marin"}
+        self.sent, self.settings, self.model = [], {"voice": "marin"}, "gpt-realtime-test"   # as Voice has them
 
     def mute(self, on):
         self.muted = on
@@ -745,7 +745,7 @@ def test_the_live_voice_gets_the_menu_without_say_and_rules_to_decide_fast(capsy
     assert not any("say" in t["function"]["parameters"].get("properties", {}) for t in v.tools)
     assert "Decide fast" in v.instructions and "Never plan the steps" in v.instructions and "{object}" in v.instructions
     assert v.muted is False and s.live and "voice realtime" in s.status()      # make() turned the mic on
-    assert "voice: live (gpt-realtime-test, marin)" in capsys.readouterr().out
+    assert "voice: live (realtime: gpt-realtime-test, voice marin)" in capsys.readouterr().out
 
 
 def test_a_live_tool_call_runs_the_one_way_and_its_result_goes_back(capsys):

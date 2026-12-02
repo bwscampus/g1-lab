@@ -855,9 +855,9 @@ class Session:
             self.voice = None
             print(f"voice: not live ({e}); the robot's own speech recognition and TtsMaker instead")
             return False
-        settings = getattr(self.voice, "settings", None) or {}
-        print("voice: live" + (f" ({settings['model']}, {settings['voice']})" if settings else "")
-              + "; Esc stops it talking")
+        model, voice = getattr(self.voice, "model", ""), (getattr(self.voice, "settings", None) or {}).get("voice", "")
+        backend = f", deciding: {getattr(self.backend, 'model', '?')}" if self.voice_engine == "gpt-live" and self.backend is not None else ""
+        print(f"voice: live ({self.voice_engine}: {model or '?'}, voice {voice or '?'}{backend}); Esc stops it talking")
         return True
 
     def refresh_voice(self) -> None:

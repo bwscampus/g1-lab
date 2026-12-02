@@ -272,6 +272,13 @@ def test_the_voice_process_starts_talks_and_closes():
         Voice("lo0", 1, "rules", [], got.append, target=failing_child, timeout=20).start()
 
 
+def test_the_voice_names_its_model_for_either_engine():
+    """What the session prints at the start (a KeyError there once crashed g1 start on the robot)."""
+    for engine, key in (("gpt-live", "live_model"), ("realtime", "realtime_model")):
+        v = Voice("eth0", 0, "rules", [], lambda m: None, settings={**VOICE_SETTINGS, "engine": engine})
+        assert v.model == VOICE_SETTINGS[key] and v.settings["voice"] == VOICE_SETTINGS["voice"]
+
+
 def test_the_live_voice_needs_its_keys_and_a_live_engine(monkeypatch):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     gpt_live, realtime = {**VOICE_SETTINGS, "engine": "gpt-live"}, {**VOICE_SETTINGS, "engine": "realtime"}
