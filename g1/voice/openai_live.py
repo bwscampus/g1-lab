@@ -11,7 +11,9 @@ the y/N confirmations, the run, ``Session._delegated``); what it would have said
 ``DuplexCore`` is that exchange without the socket, like ``openai_realtime.LiveCore``. The mic goes up as
 it comes (16 kHz PCM, which GPT-Live takes and gives: no resampling); output audio has no reply
 boundaries or done event, so the player starts on the first piece after a quiet and ends when it has
-played out. Event names: developers.openai.com/api/docs/guides/voice-websockets?api=live,
+played out. GPT-Live streams digital silence (all-zero pieces, about every 0.1 s) whenever it is not
+talking, from the start of the session (the replay, 2026-12-02): those are dropped, never played, or our
+stream would hold the robot's speaker for the whole session. Event names: developers.openai.com/api/docs/guides/voice-websockets?api=live,
 live-conversations and live-delegation (2026-11-10).
 """
 from __future__ import annotations
@@ -27,6 +29,11 @@ from g1.core.sounds import dbfs
 
 URL = "wss://api.openai.com/v1/live/sessions"
 KEY_VAR = "OPENAI_API_KEY"
+# GPT-Live's voices (audio.output.voice; fixed at session.start), the default first:
+# developers.openai.com/api/docs/guides/live-conversations (2026-12-02)
+VOICES = ("marin", "pearl", "quartz", "ripple", "halo", "vesper", "willow", "stone", "gleam", "meridian", "bossa",
+          "tempo", "beacon", "delta", "cinder", "calandria", "compas", "hornero", "luciernaga", "destello", "nuri",
+          "juni", "flitz", "brise", "sillage", "nira", "harema", "shida", "noeul")
 CONTENT_MAX_CHARS = 1500           # an append's content: 500 tokens at most, so about this many characters
 _ids = itertools.count(1)
 
@@ -68,7 +75,7 @@ class DuplexCore:
         self.barge_in, self.gate_dbfs, self.hold_s = barge_in, -abs(gate_db), hold_s
         self.muted, self.speaker_on = muted, speaker_on
         self._hold_until = -1e9                      # after Esc: what it still says is dropped until then
-        self.counts = {"mic_pieces": 0, "gated": 0, "delegations": 0, "dropped": 0}
+        self.counts = {"mic_pieces": 0, "gated": 0, "delegations": 0, "dropped": 0, "silent": 0}
 
     # -- the mic --------------------------------------------------------------------------------------
     def on_mic(self, pcm: bytes) -> None:
@@ -87,9 +94,13 @@ class DuplexCore:
             if not self.speaker_on or self.clock() < self._hold_until:
                 self.counts["dropped"] += 1
                 return
+            pcm = base64.b64decode(ev.get("delta", ""))
+            if not any(pcm):                         # it is not talking: nothing to play
+                self.counts["silent"] += 1
+                return
             if not self.player.playing:
                 self.player.begin()
-            self.player.feed(base64.b64decode(ev.get("delta", "")))
+            self.player.feed(pcm)
             self.player.end()                        # no done event: it ends once what came has played
         elif t == "session.input_transcript.delta":       # with where it falls on the session's audio clock:
             if ev.get("delta"):                           # a person's last words can arrive after the voice
