@@ -14,11 +14,11 @@ call things directly:
     /fsm [ID]                   list the FSMs, or switch to one now if the mode allows it
     /mic on|off · /speaker on|off · /camera on|off · /lidar on|off
     /memory · /soul             what the robot remembers, who it is (knowledge/)
-    /status · /stop · /help · /quit
+    /status · /stop · /help · /exit
 
 Keys: **Esc stops** what the robot is doing (to its safe neutral; the session goes on). **Ctrl-C**
 clears the line; with a skill running it stops it like Esc; on an empty line twice within
-``console_ctrl_c_window_s`` it exits (stopping anything running first), as does ``/quit``, Ctrl-D on an
+``console_ctrl_c_window_s`` it exits (stopping anything running first), as does ``/exit``, Ctrl-D on an
 empty line, SIGTERM and SIGHUP. Every stop is SIGINT to this process: skills run on the main thread,
 where the safe returns are shielded on it, so nothing cuts a return short. The remote's L2+B (damp) is
 the emergency stop, always.
@@ -60,7 +60,7 @@ COMMANDS: dict[str, tuple[str, str]] = {
     "status": ("/status", "the link, the FSM and the battery (read-only)"),
     "stop": ("/stop", "stop what the robot is doing (Esc)"),
     "help": ("/help", "this list"),
-    "quit": ("/quit", "stop anything running, then exit (Ctrl-C twice)"),
+    "exit": ("/exit", "stop anything running, then exit (Ctrl-C twice)"),
 }
 CHOICES = {"mode": MODES, "mic": ("on", "off"), "speaker": ("on", "off"), "camera": ("on", "off"),
            "lidar": ("on", "off")}
@@ -188,8 +188,8 @@ class Console:
                 self.out(line)
         elif cmd.name == "stop":
             self.stop()
-        elif cmd.name == "quit":
-            self.request_quit("/quit")
+        elif cmd.name == "exit":
+            self.request_quit("/exit")
         elif cmd.name in ("mode", "fsm") and busy:
             self.out(f"a skill is running: Esc to stop it first, then /{cmd.name}")
         elif cmd.name == "chat" and busy and self.session.tell_task(cmd.text):
@@ -371,7 +371,7 @@ def exit_app(app) -> None:
 
 
 def quit_on_signals(console: Console) -> None:
-    """SIGTERM and SIGHUP (a kill, a dropped ssh) exit like /quit, stopping to neutral first."""
+    """SIGTERM and SIGHUP (a kill, a dropped ssh) exit like /exit, stopping to neutral first."""
     for sig in (signal.SIGTERM, getattr(signal, "SIGHUP", None)):
         if sig is not None:
             signal.signal(sig, lambda signum, frame: console.request_quit(signal.Signals(signum).name))

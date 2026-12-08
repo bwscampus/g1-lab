@@ -363,7 +363,7 @@ directly, without the model and without the question:
 | `/camera on\|off` | the head camera, live at `http://127.0.0.1:8765` (`ssh -L 8765:...` from a laptop); tasks reuse it |
 | `/lidar on\|off` | switches the lidar services on if needed, SLAM mapping and its live 3D view at `:8766`; off (and exit) saves `runs/lidar/<time>/map.pcd` and switches off the services it switched on |
 | `/memory` · `/soul` | what the robot remembers (the newest of `knowledge/MEMORY.md`) · who it is (`knowledge/SOUL.md`) |
-| `/status` · `/stop` · `/help` · `/quit` | the `g1 status` probe; Esc; the list; exit |
+| `/status` · `/stop` · `/help` · `/exit` | the `g1 status` probe; Esc; the list; exit |
 
 A routine or task runs through `g1 run`'s own path in the session's mode (in the FSM it finds), sharing the session's
 microphone and camera, kept as `_unreviewed` (no questions mid-session; label it later). A task's
@@ -377,7 +377,7 @@ said, printed, and the session goes on. Settings and skills typed while one runs
 |---|---|---|
 | **Esc** | nothing | stop it to its neutral: a built-in move back to the FSM it started from, a walk to zero velocity, a routine or task through the safe return (below); the session goes on |
 | **Ctrl-C** | clears the line; on an empty line "press Ctrl-C again to exit", a second within 2 s (`console_ctrl_c_window_s`) exits | stops it like Esc (a reflex Ctrl-C never does nothing while the robot moves) |
-| `/quit`, Ctrl-D, `kill` (SIGTERM), a dropped ssh (SIGHUP) | exit | stop it first, then exit |
+| `/exit`, Ctrl-D, `kill` (SIGTERM), a dropped ssh (SIGHUP) | exit | stop it first, then exit |
 | the remote's **L2+B** | damp: the emergency stop, whatever the code is doing | |
 
 Every stop is SIGINT to the process (the terminal runs in its own thread; skills run on the main
