@@ -26,7 +26,7 @@ from g1.core import limits
 from g1.core.config import NUM_JOINTS
 from g1.envs.link import is_loopback
 from g1.twin.onboard import ArmSdkCommand
-from g1.twin.services import APIS, SERVICES
+from g1.twin.services import APIS, PLAY_STREAM, SERVICES
 
 
 class DdsBridge:
@@ -49,6 +49,11 @@ class DdsBridge:
             server._SetApiVersion(version)
             for api in APIS[name]:
                 server._RegistHandler(api, self._handler(name, api), False)
+            if name == "voice":
+                # PlayStream carries the PCM as the request's binary part. The SDK's Server keeps its
+                # binary api ids in a dict it calls .add on (unitree_sdk2py rpc/server.py): a set fixes it
+                server._Server__apiBinarySet = set()
+                server._RegistBinaryHandler(PLAY_STREAM, self._play_stream, False)
             server.Start(False)
             self.servers.append(server)
         self.pub = ChannelPublisher("rt/lowstate", LowState_)
@@ -71,6 +76,9 @@ class DdsBridge:
         def handle(parameter: str):
             return self.twin.call(service, api, parameter)
         return handle
+
+    def _play_stream(self, binary) -> tuple[int, list]:
+        return self.twin.play_stream(bytes(binary)), []
 
     def _on_arm_sdk(self, msg) -> None:
         self.arm_messages += 1

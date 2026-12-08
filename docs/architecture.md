@@ -123,12 +123,12 @@ release); the monitor runs report-only. Never call the SDK from `step`.
 
 **The twin** (`g1 run TASK --sim`): `TwinProcess` (`g1/twin/main.py`) starts the twin as its
 own process for the task's scene, on the loopback interface and a private DDS domain
-(`g1/twin/bridge.py`: SDK RPC servers for sport, voice, motion_switcher and the twin's own
-`Summary`, `rt/lowstate` at 500 Hz, `rt/arm_sdk`, `rt/audio_msg` with a task's scripted `voices` and its
+(`g1/twin/bridge.py`: SDK RPC servers for sport, voice, arm, motion_switcher and the twin's own
+`Begin` and `Summary`, `rt/lowstate` at 500 Hz, `rt/arm_sdk`, `rt/audio_msg` with a task's scripted `voices` and its
 speaker's `play_state`; the head camera in shared memory), runs the
 same `RobotEnv` against it in real time, and stops it. The twin is unitree_mujoco's 29-DoF G1
 (free base, torque motors at the real limits, a PD loop every 2 ms physics step) behind a
-stand-in for the onboard controller (`g1/twin/onboard.py`): the FSM (0, 1, 4, 200, 500), the
+stand-in for the onboard controller (`g1/twin/onboard.py`): the FSM (0, 1, 3, 4, 200, 500, 501, 801, 802, and 550 for a stored move), the
 arm_sdk blend of target, kp and kd, and NVIDIA's GR00T whole-body controller for the legs and
 waist (a Balance network at zero command, a Walk network otherwise; it sees all 29 joints, so
 it accounts for the arms), its velocity command corrected by the twin's own velocity estimate.
@@ -160,6 +160,15 @@ Why GR00T: on the twin it stood 7x calmer than the previous walker (unitree_rl_g
 move, stood still within about a second of a stop instead of three, took a 120 N sideways push
 the old one fell to, and landed a 3 m walk within 4 cm. Its weights are under the NVIDIA Open
 Model License; `g1 twin fetch` downloads them, they are never committed.
+
+**One twin, many runs** (`g1 start --sim`): the session starts one `TwinProcess` for its whole life (the
+room and objects of its tasks, `--laptop-audio`) and hands its iface and domain to every client it
+opens, since the SDK's DDS setup is one per process; `run_once(twin=)` runs each routine and task on it
+instead of starting its own. `RobotEnv.reset` sends the twin service's `Begin` (the run's `success` and
+`voices`) on every `--sim` run, so the twin scores each run from its own start, wherever it was started.
+For the session the twin also answers what only `g1 start` asks: FSMs 501/801/802, stand-in stored moves
+(GetMimicMotion, 550<id>, ending in 802), an empty arm-action list, and PlayStream/PlayStop on this
+computer's speaker with its microphone sent as the robot's mic multicast (`g1/twin/audio.py`).
 
 **Ctrl-C, the task's `max_time_s` and any exception** run `safe_return` first: from the last commanded
 pose to STAND over 3 s, the weight from where it was to 0 over 2 s, base stopped, at 50 Hz

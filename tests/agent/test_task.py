@@ -133,6 +133,14 @@ def test_a_slot_is_filled_cleaned_and_capped_and_must_match_the_instruction(tmp_
             load_task(task_dir(tmp_path, name, **bad))
 
 
+def test_the_twin_scores_a_filled_task_only_on_its_default():
+    """The success criteria name the default's object: another object runs unscored (g1 start --sim)."""
+    t = load_task(ROOT / "tasks" / "point_at")
+    assert t["filled"] == {"object": t["fill"]["object"]["default"]} and t["success"]
+    assert load_task(ROOT / "tasks" / "point_at", fill={"object": t["fill"]["object"]["default"].upper()})["success"]
+    assert load_task(ROOT / "tasks" / "point_at", fill={"object": "water bottle"})["success"] is None
+
+
 def test_the_session_offers_only_the_tasks_that_say_so():
     from g1.session import task_menu
     shown = set(task_menu())

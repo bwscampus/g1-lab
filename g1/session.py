@@ -1606,15 +1606,16 @@ class Session:
               + (f"; microphone: {self.mic.counts}" if self.mic is not None else ""))
 
 
-def robot_runner(*, ask: bool = False) -> Callable[..., dict]:
+def robot_runner(*, ask: bool = False, sim: bool = False, twin=None) -> Callable[..., dict]:
     """Runs a routine or task on the robot through ``cli.run_once`` in the session's mode, with its
-    microphone and camera, kept unreviewed (no questions mid-session)."""
+    microphone and camera, kept unreviewed (no questions mid-session). ``sim``: on the session's
+    ``twin`` (g1 start --sim), recorded and scored as a --sim run."""
     def run(kind: str, name: str, mode: str, settings: dict, fill: Optional[dict] = None) -> dict:
         from g1 import routines
         from g1.agent.task import find, load_task
         from g1.cli import run_once
         spec = routines.run_spec(name) if kind == "routine" else load_task(find(name), fill=fill)
-        code, folder = run_once(spec, sim=False, mode=mode, ask=ask, settings=settings)
+        code, folder = run_once(spec, sim=sim, mode=mode, ask=ask, settings=settings, twin=twin)
         return result_of(code, folder)
     return run
 

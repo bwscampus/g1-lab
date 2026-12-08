@@ -23,11 +23,10 @@ import time
 from typing import Callable, Optional
 
 from g1.core import limits
-from g1.core.config import SPEAKER_RATE_HZ, SPEAKER_SAMPLE_BYTES
+from g1.core.config import MIC_GROUP, MIC_PACKET, MIC_PORT, SPEAKER_RATE_HZ, SPEAKER_SAMPLE_BYTES
 from g1.envs import sdk
+from g1.envs.link import is_loopback
 
-MIC_GROUP, MIC_PORT = "239.168.123.161", 5555      # the head unit's mic stream (robot facts)
-MIC_PACKET = 5120
 APP_NAME = "g1_voice"                               # PlayStream's app_name: what PlayStop stops
 BYTES_PER_S = SPEAKER_RATE_HZ * SPEAKER_SAMPLE_BYTES
 
@@ -65,9 +64,11 @@ class MicSocket:
 
 
 def membership(group: str, iface: str) -> bytes:
-    """IP_ADD_MEMBERSHIP for ``group`` on ``iface``: by its address when ``iface`` is one, by its index on
-    Linux (ip_mreqn), else on the default interface."""
+    """IP_ADD_MEMBERSHIP for ``group`` on ``iface``: by its address when ``iface`` is one (a loopback name
+    is 127.0.0.1), by its index on Linux (ip_mreqn), else on the default interface."""
     g = socket.inet_aton(group)
+    if is_loopback(iface):
+        iface = "127.0.0.1"
     try:
         ipaddress.IPv4Address(iface)
         return g + socket.inet_aton(iface)

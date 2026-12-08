@@ -3,8 +3,12 @@ behind its SDK services that g1-lab relies on.
 
   FSM        0 zero torque, 1 damp, 4 locked stand (every joint to the stand pose
              over ``twin_lock_stand_s``, the legs then held by the walker's Balance, never
-             stepping), 200 / 500 main operation; a SetFsmId is
-             reported by GetFsmId after ``twin_fsm_delay_s``
+             stepping), 200 / 500 main operation, and 501 walk, 801 run, 802 (where a stored
+             move ends) played as 200: the walker stands and walks in all of them, arm_sdk
+             blends in; a SetFsmId is reported by GetFsmId after ``twin_fsm_delay_s``
+  moves      stored moves are placeholders (``MIMIC``: the robot's own are motion captures the
+             twin does not have): SetFsmId(550<id>) from a standing FSM plays a right-arm gesture
+             for ``twin_mimic_s`` in FSM 550, then ends in 802, as the robot's do
   legs       in 200 / 500: the walker (``walker.py``, GR00T: Balance at zero command, Walk
              otherwise) drives the legs and the waist, its velocity command corrected
              by the twin's own velocity estimate (``twin_vel_feedback``,
@@ -15,8 +19,8 @@ behind its SDK services that g1-lab relies on.
   sit        3: legs and waist from where they are to a seated pose over ``twin_sit_s``, the
              twin's guess at the robot's own sit (no walker, nothing balances it: it sits down where
              it stands, onto a chair if the seat's front edge is within about 0.25 m behind the
-             heels). 801 (sit to stand) is not played: a stand-up from a chair needs balance the
-             twin's PD cannot give, so it answers 3203 and a sim run ends seated
+             heels). 801 from a sit (sit to stand) is not played: a stand-up from a chair needs balance
+             the twin's PD cannot give, so it answers 3203 and a sim run ends seated
   gestures   SetArmTask 0/1 wave, 2/3 shake: a keyframed right arm on the onboard
              channel, so it shows only while arm_sdk has let go (w = 0)
   waist      the walker's, which does not observe the yaw arm_sdk turns it to (see
@@ -47,8 +51,13 @@ from g1.twin import walker as gait
 
 FSM_ZERO, FSM_DAMP, FSM_LOCKED_STAND, FSM_MAIN, FSM_START = 0, 1, 4, 200, 500
 FSM_SIT = 3
-FSMS = frozenset({FSM_ZERO, FSM_DAMP, FSM_SIT, FSM_LOCKED_STAND, FSM_MAIN, FSM_START})
-WALKING_FSMS = frozenset({FSM_MAIN, FSM_START})
+FSM_WALK, FSM_RUN, FSM_MIMIC, FSM_MOVED = 501, 801, 550, 802
+FSMS = frozenset({FSM_ZERO, FSM_DAMP, FSM_SIT, FSM_LOCKED_STAND, FSM_MAIN, FSM_START, FSM_WALK, FSM_RUN, FSM_MOVED})
+WALKING_FSMS = frozenset({FSM_MAIN, FSM_START, FSM_WALK, FSM_RUN, FSM_MIMIC, FSM_MOVED})
+PLAY_FSMS = WALKING_FSMS - {FSM_MIMIC}          # where a stored move starts (envs/moves.py PLAY_FSMS)
+# The twin's stand-in stored moves, id -> (name, gesture): what GetMimicMotion lists (ids in the robot's
+# 5xx range, so g1 start offers them) and SetFsmId(550<id>) plays
+MIMIC = {590: ("twin_wave", "wave"), 591: ("twin_shake", "shake")}
 ARM_SDK_FSMS = WALKING_FSMS | {FSM_SIT}        # where arm_sdk blends into the upper body
 
 UP = np.array(UPPER_BODY)                       # 12..28
@@ -69,6 +78,7 @@ WALK_BLEND = limits.get("twin_walk_blend_s")
 WAIST_HOLD_S = limits.get("twin_waist_hold_s")
 PHYSICS_STEP = limits.get("twin_physics_dt_s")
 GESTURE_S = {"wave": limits.get("wave_hand_seconds"), "shake": limits.get("shake_hand_seconds")}
+MIMIC_S = limits.get("twin_mimic_s")
 WALK_FLOOR = gait.G1.walk_above + limits.get("twin_walk_floor_margin")   # a corrected walk never drops into Balance
 VEL_I_MAX = limits.get("twin_vel_integral_max")
 VEL_FILTER = limits.get("twin_vel_filter")
@@ -147,6 +157,8 @@ class Onboard:
         self.cmd_until = -math.inf
         self.last_cmd = np.zeros(3)
         self.gesture: tuple[str, float] | None = None
+        self.gesture_s = 0.0                    # how long the gesture lasts
+        self.mimic: tuple[int, float] | None = None   # a stored move: its id, then when it ends
         self.walking = False                    # the walker is stepping to a command (Walk, not Balance)
         if not keep_gait:
             self.walk_q = gait.DEFAULT.copy()   # the walker's 15 leg and waist targets
@@ -164,17 +176,31 @@ class Onboard:
 
     # -- the services' side ---------------------------------------------------------------------
     def set_fsm(self, fsm: int, t: float) -> int:
-        if fsm not in FSMS:
-            return 3203                          # the twin does not play this FSM
+        if fsm // 1000 == FSM_MIMIC:             # a stored move: 550<id>
+            if fsm % 1000 not in MIMIC or self.fsm not in PLAY_FSMS:
+                return 3203
+            self.mimic = (fsm % 1000, math.inf)
+            self.pending = (FSM_MIMIC, t)        # reported at once, as the robot does (g1 moves takes a
+            return 0                             # move that is not in 550 within two polls as over)
+        elif fsm not in FSMS or (fsm == FSM_RUN and self.fsm == FSM_SIT):
+            return 3203                          # the twin does not play this FSM (nor stand up from a chair)
+        else:
+            self.mimic = None                    # another FSM stops a stored move, as on the robot
         self.pending = (int(fsm), t + FSM_DELAY)
         return 0
+
+    def mimic_motions(self) -> dict:
+        """GetMimicMotion's answer: the stand-in stored moves."""
+        return {"fsm_id": FSM_MIMIC, "api_id": 1,
+                "motion": {str(i): {"name": name, "duration": MIMIC_S} for i, (name, _) in MIMIC.items()}}
 
     def set_velocity(self, v, duration: float, t: float) -> None:
         self.cmd = np.asarray(v, dtype=float)
         self.cmd_until = t + float(duration)
 
     def arm_task(self, task: int, t: float) -> None:
-        self.gesture = ("wave" if int(task) in (0, 1) else "shake", t)
+        kind = "wave" if int(task) in (0, 1) else "shake"
+        self.gesture, self.gesture_s = (kind, t), GESTURE_S[kind]
 
     def on_arm_sdk(self, cmd: ArmSdkCommand) -> None:
         self.arm = cmd
@@ -185,8 +211,11 @@ class Onboard:
             self._enter(self.pending[0], d, t)
             self.pending = None
         self._fall_check(d, t)
-        if self.gesture is not None and t - self.gesture[1] > GESTURE_S[self.gesture[0]]:
+        if self.gesture is not None and t - self.gesture[1] > self.gesture_s:
             self.gesture = None
+        if self.fsm == FSM_MIMIC and self.mimic is not None and t >= self.mimic[1] and self.pending is None:
+            self.mimic = None
+            self.fsm = FSM_MOVED                 # a stored move ends in 802, from which the next plays
         if self.fsm == FSM_LOCKED_STAND:        # a standing hold: Balance, never a step
             self.walk_q = self.walker.targets(np.zeros(3), d.qpos[3:7], d.qvel[3:6], *self._walker_joints(d))
             return
@@ -233,6 +262,10 @@ class Onboard:
 
     def _enter(self, fsm: int, d, t: float) -> None:
         before, self.fsm = self.fsm, fsm
+        if fsm == FSM_MIMIC and self.mimic is not None:
+            self.mimic = (self.mimic[0], t + MIMIC_S)
+            self.gesture, self.gesture_s = (MIMIC[self.mimic[0]][1], t), MIMIC_S
+            self.cmd_until = -math.inf
         if fsm in (FSM_LOCKED_STAND, FSM_SIT):
             self.lock_from = d.qpos[7:7 + NUM_JOINTS].copy()
             self.lock_t0 = t
@@ -258,7 +291,7 @@ class Onboard:
         if d.qpos[2] < floor or (upright < FALL_COS and not self.hanging):
             self.fallen_at = t
             if self.fsm != FSM_ZERO:
-                self.fsm, self.pending = FSM_DAMP, None
+                self.fsm, self.pending, self.mimic = FSM_DAMP, None, None
                 self.cmd_until = -math.inf
 
     # -- 500 Hz -----------------------------------------------------------------------------------
@@ -294,7 +327,7 @@ class Onboard:
         # upper body: the onboard hold (or a gesture), blended with arm_sdk
         if self.gesture is not None and self.fsm in WALKING_FSMS:
             kind, t0 = self.gesture
-            upper[3:] = gesture_pose(kind, (t - t0) / GESTURE_S[kind], t - t0)[3:]
+            upper[3:] = gesture_pose(kind, (t - t0) / self.gesture_s, t - t0)[3:]
         if self.arm is not None and self.fsm in ARM_SDK_FSMS:
             w = min(1.0, max(0.0, self.arm.weight))
             a = self.arm

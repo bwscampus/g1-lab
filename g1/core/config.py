@@ -137,6 +137,11 @@ SLAM_METHODS = frozenset({"StartMapping", "EndMapping", "CloseSlam"})
 # rate field (measured 2026-10-30; docs/running-on-the-robot.md). g1/core/sounds.py converts to it.
 SPEAKER_RATE_HZ = 16000
 SPEAKER_SAMPLE_BYTES = 2
+# The head unit's raw mic: its 4-mic array after its own echo cancelling, UDP multicast, 16 kHz mono
+# s16le in 5120-byte packets, flowing only with voice interaction on in the Unitree app (measured
+# 2026-10-30). g1/voice/child.py reads it; the twin sends the laptop's mic in the same form.
+MIC_GROUP, MIC_PORT = "239.168.123.161", 5555
+MIC_PACKET = 5120
 
 # Base velocity limits for Action.base: |vx| m/s forward, |vy| m/s left, |vyaw| rad/s.
 # Values and their provenance: configs/limits.json.

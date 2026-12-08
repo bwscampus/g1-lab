@@ -167,3 +167,33 @@ def test_walk_turns_walks_sidesteps_and_always_stops():
     m.walk(turn_deg=10)
     assert isinstance(m.loco.calls[0], tuple)                         # already in walk_fsm: no switch
     assert fsm_path(0, 801) == [1, 4, 801] and fsm_path(802, 801) == [801]
+
+
+def test_connect_inits_the_domain_it_is_given(monkeypatch):
+    """g1 start --sim: the session's one DDS init must be on the twin's reserved domain."""
+    monkeypatch.delenv("UNITREE_DOMAIN", raising=False)
+
+    class Client:
+        def SetTimeout(self, s):
+            pass
+
+        def Init(self):
+            pass
+
+    class Link:
+        def init(self, domain, iface):
+            self.at = (domain, iface)
+
+        def loco(self):
+            return Client()
+
+        def arm_action(self):
+            return Client()
+
+        def mimic(self, loco):
+            return loco
+
+    _, link = moves.connect("lo0", link=Link(), domain=142)
+    assert link.at == (142, "lo0")
+    _, link = moves.connect("enp2s0", link=Link())
+    assert link.at == (0, "enp2s0")                 # the robot's domain when nothing says otherwise

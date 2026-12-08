@@ -364,9 +364,11 @@ def _mode_machine(link, wait_s: float) -> Optional[int]:
     return seen.get("mm")
 
 
-def connect(iface: str, verbose: bool = False, link=None) -> tuple[Moves, Any]:
+def connect(iface: str, verbose: bool = False, link=None, domain: Optional[int] = None) -> tuple[Moves, Any]:
+    """The session's link and its Moves. ``domain`` is the twin's when g1 start --sim runs one (the first
+    DDS init fixes the process's domain, so it must be the right one)."""
     link = link or DdsLink()
-    link.init(dds_domain(iface), iface)
+    link.init(dds_domain(iface, domain), iface)
     loco, arm = link.loco(), link.arm_action()
     for client in (loco, arm):
         client.SetTimeout(limits.get("rpc_timeout_s"))

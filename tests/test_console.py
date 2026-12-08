@@ -28,7 +28,7 @@ from g1.session import Command, RoutineInfo, Session, TaskInfo
     ("/camera on", "camera", ["on"], ""),
     ("/lidar on", "lidar", ["on"], ""),
     ("/skills", "skills", [], ""), ("/status", "status", [], ""), ("/stop", "stop", [], ""),
-    ("/help", "help", [], ""), ("/QUIT", "quit", [], ""),
+    ("/help", "help", [], ""), ("/EXIT", "exit", [], ""),
 ])
 def test_every_command_parses(line, name, args, text):
     cmd = parse(line)
@@ -77,7 +77,7 @@ def test_lines_go_to_the_session_and_info_is_answered_at_once():
     c.submit("/fly")
     assert [s.events.get_nowait().name for _ in range(2)] == ["chat", "routine"] and s.events.empty()
     text = "\n".join(out)
-    assert "/routine tpose" in text and "/quit" in text and "unknown command /fly" in text
+    assert "/routine tpose" in text and "/exit" in text and "unknown command /fly" in text
 
 
 def test_esc_stops_only_what_runs():
@@ -101,13 +101,13 @@ def test_ctrl_c_clears_stops_or_exits_on_the_second_press():
     assert c2.ctrl_c("") == "stopped" and stops2 == [True] and not s2.quit.is_set()   # a reflex Ctrl-C stops the robot
 
 
-def test_quit_while_busy_stops_first_and_mode_waits_for_esc():
+def test_exit_while_busy_stops_first_and_mode_waits_for_esc():
     c, s, out, stops, _ = console(busy=True)
     c.submit("/mode gantry")
     assert s.events.empty() and "Esc to stop it first" in out[-1]
     c.submit("/camera on")
     assert s.events.get_nowait().name == "camera" and "queued" in out[-1]
-    c.submit("/quit")
+    c.submit("/exit")
     assert s.quit.is_set() and stops == [True] and "back to neutral" in out[-1]
 
 
@@ -179,3 +179,54 @@ def test_the_app_takes_typed_lines_esc_and_ctrl_c_twice(tmp_path):
     assert [s.events.get_nowait() for _ in range(2)] == [Command("routine", ["tpose"]), Command("chat", text="say hi")]
     assert stops == [True] and any("again to exit" in o for o in out)
     assert (tmp_path / "history").read_text().count("/routine tpose") == 1
+
+
+# -- g1 start --sim ------------------------------------------------------------------------------
+
+def test_the_robot_needs_its_interface_and_loopback_means_sim(monkeypatch, capsys):
+    from g1.console import start_main
+    monkeypatch.setattr("g1.vlm.load_dotenv", lambda *a, **k: None)
+    monkeypatch.delenv("UNITREE_IFACE", raising=False)
+    with pytest.raises(SystemExit):
+        start_main(["--mode", "gantry"])
+    assert "--sim for the twin" in capsys.readouterr().err
+    monkeypatch.setenv("UNITREE_IFACE", "lo0")
+    with pytest.raises(SystemExit):
+        start_main(["--mode", "gantry"])
+    assert "g1 start --sim" in capsys.readouterr().err
+
+
+def test_sim_starts_the_session_on_the_twin_without_the_robots_interface(monkeypatch):
+    import g1.console as console
+    from g1.console import start_main
+    monkeypatch.setattr("g1.vlm.load_dotenv", lambda *a, **k: None)
+    monkeypatch.delenv("UNITREE_IFACE", raising=False)
+    seen = {}
+
+    def open_session(mode, *, sim, stack, iface=None, knowledge=None):
+        seen.update(mode=mode, sim=sim, iface=iface)
+        raise SystemExit("stop here")
+    monkeypatch.setattr(console, "open_session", open_session)
+    assert start_main(["--mode", "standing", "--sim"]) == 1
+    assert seen == {"mode": "standing", "sim": True, "iface": None}
+
+
+def test_the_session_twin_has_every_session_tasks_room(tmp_path, monkeypatch, capsys):
+    import json
+
+    import g1.agent.task as task_module
+    from g1.console import session_scene
+    for name, spec in [("a", {"objects": ["laptop@1.75,-1.5,0.77"], "start": [1.2, -0.95, 0]}),
+                       ("b", {"objects": ["laptop@0,0,0.77", "mug@1,1,0.8"], "start": [0, 0, 0]}),
+                       ("c", {})]:
+        d = tmp_path / "tasks" / name
+        d.mkdir(parents=True)
+        (d / "task.json").write_text(json.dumps({"instruction": "x", "modes": ["standing"],
+                                                 **({"scene": "room"} if spec else {}), **spec}))
+    monkeypatch.setattr(task_module, "ROOT", tmp_path)
+    scene = session_scene(["a", "b", "c"])
+    assert scene == {"scene": "room", "objects": ["laptop@1.75,-1.5,0.77", "mug@1,1,0.8"], "start": [1.2, -0.95, 0]}
+    out = capsys.readouterr().out
+    assert "puts the laptop elsewhere than a" in out and "starts elsewhere than a" in out
+    assert session_scene(["c"]) == {"scene": "none", "objects": [], "start": None}
+    assert session_scene([]) == {"scene": "none", "objects": [], "start": None}

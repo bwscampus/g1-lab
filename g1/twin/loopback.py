@@ -151,6 +151,38 @@ class LoopbackLoco(_Client):
             return self.SetTaskId(3 if self.first_shake_hand_stage_ else 2)
 
 
+class LoopbackMimic:
+    """``envs/link.py:DdsLink.mimic``: the loco client plus GetMimicMotion (7100)."""
+
+    def __init__(self, loco: LoopbackLoco) -> None:
+        self._loco = loco
+
+    def __getattr__(self, name):
+        return getattr(self._loco, name)
+
+    def GetMimicMotion(self):
+        code, data = self._loco._Call(7100, json.dumps({"fsm_id": 550, "api_id": 1}))
+        return (code, json.loads(data)) if code == 0 and data else (code, None)
+
+
+class LoopbackArmAction(_Client):
+    """``envs/link.py:DdsLink.arm_action``: the ``arm`` service's calls."""
+    service = "arm"
+
+    def ExecuteAction(self, action_id: int):
+        return self._Call(7106, json.dumps({"action_id": int(action_id)}))
+
+    def ExecuteCustomAction(self, name: str):
+        return self._Call(7108, json.dumps({"action_name": name}))
+
+    def StopCustomAction(self):
+        return self._Call(7113, "{}")
+
+    def GetActionList(self):
+        code, data = self._Call(7107, "{}")
+        return (code, json.loads(data)) if code == 0 and data else (code, None)
+
+
 class LoopbackAudio(_Client):
     """``unitree_sdk2py.g1.audio.g1_audio_client.AudioClient``, the calls g1-lab makes."""
     service = "voice"
@@ -175,12 +207,16 @@ class LoopbackAudio(_Client):
 
 
 class LoopbackTwin(_Client):
-    """The twin's own service, ``Summary``, as ``envs/link.py:DdsLink.twin`` calls it."""
+    """The twin's own service, ``Begin`` and ``Summary``, as ``envs/link.py:DdsLink.twin_client`` calls it."""
     service = "twin"
 
     def Summary(self):
         code, data = self._Call(9001, "{}")
         return (code, json.loads(data)) if code == 0 else (code, None)
+
+    def Begin(self, spec: dict):
+        code, data = self._Call(9002, json.dumps(spec))
+        return code, (json.loads(data) if data else None)
 
 
 class _LatestLowState:
@@ -229,6 +265,12 @@ class LoopbackLink:
 
     def audio(self) -> LoopbackAudio:
         return LoopbackAudio(self.twin)
+
+    def mimic(self, loco: LoopbackLoco) -> LoopbackMimic:
+        return LoopbackMimic(loco)
+
+    def arm_action(self) -> LoopbackArmAction:
+        return LoopbackArmAction(self.twin)
 
     def twin_client(self) -> LoopbackTwin:
         return LoopbackTwin(self.twin)

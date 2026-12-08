@@ -142,3 +142,25 @@ def test_a_request_never_spoken_is_not_met(tmp_path):
                                 success={"requests": [{"voice": 0, "point_at": "laptop"}], **REQUESTS})
     r = evaluation(s)["measured"]["requests"][0]
     assert r["spoken"] is False and r["met"] is False
+
+
+def test_one_twin_scores_each_run_from_its_own_begin():
+    """g1 start --sim: one twin outlives many runs; Begin starts each run's scoring, voices and counters."""
+    from g1.twin.core import Twin
+    from g1.twin.services import BAD_PARAMETER
+    twin = Twin(scene="room", objects=[scene.parse_object(o) for o in LAPTOP["objects"]], start=LAPTOP["start"])
+    assert twin.evaluator is None                                    # launched for a session: no task's criteria
+    twin.begin(SUCCESS, [{"at_s": 0.5, "text": "point at the laptop"}])
+    twin._voices_t0 = twin.time                                      # (a takeover's first arm_sdk)
+    twin.advance(1.0)
+    assert twin.voiced_at and twin.truth_log and twin.report()["evaluation"]["failed"]
+    twin.onboard.walk_ticks = 7
+    twin.begin({"feet_drift_max_m": 0.05}, [])                       # the next run
+    r = twin.report()
+    assert r["voiced_at"] == [] and r["truth"] == [] and twin.voices == [] and twin.onboard.walk_ticks == 0
+    assert r["evaluation"]["criteria"] == {"feet_drift_max_m": 0.05} and r["base_pose"] == [0.0, 0.0, 0.0]
+    code, data = twin.call("twin", 9002, json.dumps({"success": {"point_at": "unicorn", "within_deg": 5, "for_s": 1}}))
+    assert code == BAD_PARAMETER and "unicorn" in json.loads(data)["error"]
+    assert twin.evaluator.criteria == {"feet_drift_max_m": 0.05}     # refused: nothing changed
+    twin.begin(None, [])
+    assert twin.report()["evaluation"] is None

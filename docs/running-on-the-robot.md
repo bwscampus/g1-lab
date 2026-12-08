@@ -299,6 +299,7 @@ service list and lidar parameters read from this robot.
 ```
 g1 start --mode gantry           # hanging, legs never commanded: only FSM 0, 1, 4, 200
 g1 start --mode standing         # on its own feet: built-ins, walking, everything; never FSM 0 or 1
+g1 start --mode standing --sim   # the same session on the twin, no robot (below)
 ```
 
 A mode never changes the FSM; it **blocks** FSMs. You switch them with `/fsm ID`:
@@ -369,7 +370,7 @@ directly, without the model and without the question:
 | `/camera on\|off` | the head camera, live at `http://127.0.0.1:8765` (`ssh -L 8765:...` from a laptop); tasks reuse it |
 | `/lidar on\|off` | switches the lidar services on if needed, SLAM mapping and its live 3D view at `:8766`; off (and exit) saves `runs/lidar/<time>/map.pcd` and switches off the services it switched on |
 | `/memory` · `/soul` | what the robot remembers (the newest of `knowledge/MEMORY.md`) · who it is (`knowledge/SOUL.md`) |
-| `/status` · `/stop` · `/help` · `/quit` | the `g1 status` probe; Esc; the list; exit |
+| `/status` · `/stop` · `/help` · `/exit` | the `g1 status` probe; Esc; the list; exit |
 
 A routine or task runs through `g1 run`'s own path in the session's mode (in the FSM it finds), sharing the session's
 microphone and camera, kept as `_unreviewed` (no questions mid-session; label it later). A task's
@@ -383,7 +384,7 @@ said, printed, and the session goes on. Settings and skills typed while one runs
 |---|---|---|
 | **Esc** | nothing | stop it to its neutral: a built-in move back to the FSM it started from, a walk to zero velocity, a routine or task through the safe return (below); the session goes on |
 | **Ctrl-C** | clears the line; on an empty line "press Ctrl-C again to exit", a second within 2 s (`console_ctrl_c_window_s`) exits | stops it like Esc (a reflex Ctrl-C never does nothing while the robot moves) |
-| `/quit`, Ctrl-D, `kill` (SIGTERM), a dropped ssh (SIGHUP) | exit | stop it first, then exit |
+| `/exit`, Ctrl-D, `kill` (SIGTERM), a dropped ssh (SIGHUP) | exit | stop it first, then exit |
 | the remote's **L2+B** | damp: the emergency stop, whatever the code is doing | |
 
 Every stop is SIGINT to the process (the terminal runs in its own thread; skills run on the main
@@ -391,6 +392,35 @@ thread), the path the safe return is shielded on: a stop or exit pressed during 
 the robot is back to neutral. On exit the lidar's mapping ends and its map is saved and the camera
 closes. Needs voice interaction on in the app for the mic, the model's key in `.env` for chat (without
 it, only direct commands work), and `prompt_toolkit` (in `pip install -e .`).
+
+### Without the robot: `g1 start --sim`
+
+```
+g1 start --mode standing --sim     # or --mode gantry: hanging from the twin's rope
+```
+
+The same session, typed and spoken to the same way, against the twin instead of the robot: one twin
+process for the whole session (`TwinProcess`, its MuJoCo window; closing the window ends the session),
+and every client the session opens (moves and FSM, speaker, microphone, camera, `/status`, the live
+voice, each routine and task) on its loopback interface and private DDS domain. It is the robot's
+code down to the DDS calls, so **if a session works with `--sim` and not on the robot, look at the link
+and the robot's own services** (`g1 status`), not at our code. `UNITREE_IFACE` is not read.
+
+| | real | stand-in |
+|---|---|---|
+| the models (chat, a task's agent, the live voice and its backend) | the same ones, with the keys in `.env` | |
+| the bring-up, `/fsm`, `/mode` | the session's own | the twin starts in FSM 4 standing, 1 on the rope; 501, 801 and 802 are played as 200 (it stands and walks in each); 801 from a sit is refused (it cannot stand up from a chair) |
+| built-in moves | the session's path: 550<id>, back to the FSM it was called from | `twin wave` (590) and `twin shake` (591), a right-arm gesture for `twin_mimic_s`, then 802; no arm actions |
+| routines and tasks | `cli.run_once`, recorded as `sim` runs (`<ts>_sim_...`), strict monitor | each scored by the twin from its own start (its Begin); `point_at` only for the laptop (another object runs unscored) |
+| the room | the session's tasks' room and objects (the laptop) | |
+| the live voice | GPT-Live / realtime as configured | this computer's speaker plays its voice and its microphone is sent as the robot's mic stream (on loopback only); the robot's echo cancelling is played by sending silence while it talks, so it cannot be talked over (Esc still stops it) |
+| `/say`, TtsMaker | | printed (`twin: says ...`) |
+| `/lidar` | | none: "no lidar here" |
+| `/status` | the probe, on the twin's domain | no battery |
+
+A fall ends the session's use (the twin has no stand-up): `/exit` and start again. The rope is fixed by
+the mode it started in: `/mode` changes what the session allows, not whether the twin hangs. macOS asks
+once for the terminal's microphone permission (the twin's `sounddevice`, in the `[sim]` extra).
 
 ### Its knowledge: `knowledge/SOUL.md` and `MEMORY.md`
 
@@ -422,6 +452,9 @@ manoeuvre. Your emergency stop is the remote (L2+B), not the keyboard.
 "It rejects every state change and stops streaming" is two different failures, and they
 need different fixes. Everything — the LowState stream and the *replies* to `SetFsmId` —
 travels over the same DDS transport, so:
+
+First: does `g1 start --sim` (the same code against the twin) do it? If it does and the robot does not,
+it is the link or the robot's own state, below.
 
 | what you see | meaning | fix |
 |---|---|---|

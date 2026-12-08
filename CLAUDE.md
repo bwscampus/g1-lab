@@ -36,7 +36,8 @@ Run it with `--sim` before the robot for anything new.
 ## Commands
 
 The whole CLI. Everything else is in a file: the task's `task.json`, `configs/limits.json`, `configs/model.json`, `.env`.
-Do not add flags; add a task.json key or a limit. `.env` is private to one machine (secrets and the
+Do not add flags; add a task.json key or a limit (`--sim` on `g1 start` is the one exception the user allowed,
+2026-12-08: the same robot/twin switch `g1 run` has). `.env` is private to one machine (secrets and the
 robot's address): never put an editable setting there.
 
 ```
@@ -62,7 +63,9 @@ g1 moves play MOVE... | fsm TARGET   # the robot only, asks first: play stored m
                                      # FSM along its order (damp, stand 4, main 200, walk 501, run 801, sit 3; never via damp);
                                      # a move runs in 550 and ends in 802, where the next plays
 g1 moves walk|side|turn N            # the robot only, asks first: a short walk (SetVelocity's 1 s dead-man, re-sent) in limit walk_fsm (walk mode, 501)
-g1 start --mode standing|gantry      # the robot only: one interactive session (Claude-Code-style terminal). It listens
+g1 start --mode standing|gantry [--sim]   # one interactive session (Claude-Code-style terminal); --sim: on the twin
+                                     # (one TwinProcess for the session, its window; this computer's speaker and mic;
+                                     # the real models), the robot's code to the DDS calls. It listens
                                      # (the live voice: GPT-Live on the raw mic, Sol deciding; else rt/audio_msg) and you type:
                                      # plain text is chat (as if said); the model answers or
                                      # chooses a built-in (5xx/6xx move; standing only; it never walks), a routine or a task
@@ -109,7 +112,8 @@ g1/envs/           base (Env, EnvAbort, shield_sigint, verbose, sdk_log), monito
                    link (DdsLink: the SDK seam), sim (SimEnv = RobotEnv on the in-process twin: the tests' env), trace
 g1/twin/           assets (g1 twin fetch), model (unitree_mujoco G1 + head camera), walker (GR00T: Balance + Walk),
                    onboard (the stand-in onboard controller: FSM, arm_sdk blend, stand/walk, gestures, falls),
-                   services (sport/voice/motion_switcher/twin handlers), core (Twin), loopback (in-process link, lockstep),
+                   services (sport/voice/arm/motion_switcher/twin handlers: + stand-in stored moves, PlayStream, Begin),
+                   core (Twin, begin), loopback (in-process link, lockstep), audio (--laptop-audio: the speaker and mic),
                    bridge (DDS servers + rt/lowstate + rt/arm_sdk + rt/audio_msg), shm (camera frames), main (TwinProcess, serve, fetch)
 g1/camera.py       Frame, Camera (+subscribe), DirCamera, WebRTCCamera (from a laptop), DirectCamera (on the robot's
                    Jetson: the video hub's multicast, hardware decode), ShmCamera (the twin's), Viewer (--view)
@@ -130,7 +134,7 @@ g1/voice/          g1 start's live voice: Voice (the process handle, events), ch
 g1/knowledge.py    g1 start's knowledge base (knowledge/: SOUL.md by people, MEMORY.md by the robot, sessions/DATE.md;
                    the prompt's soul and memory, remember/forget, the daily log, the /save distill)
 g1/console.py      g1 start's terminal (prompt_toolkit in its own thread: input box, status line, / completion;
-                   parse, Console: Esc/Ctrl-C/y-N/quit, start_main)
+                   parse, Console: Esc/Ctrl-C/y-N/exit, session_scene + open_session (robot or --sim twin), start_main)
 g1/routines.py     routines: SCHEMA, load_routine, routine_names, compile_segments (the timeline as Segments), run_spec
 g1/agent/          agent (Agent, build_agent), decider (AgentContext/AgentTurn/Decision, observation(), instructions(),
                    VLMDecider), episode (EpisodeWriter, load_episode), task (find, load_task, run_config, code_snapshot, record_result),
@@ -187,7 +191,7 @@ root via `pythonpath`. `limits.ROOT` is the repo root (configs/, tasks/, assets/
   weight → 0 over 2 s, base stopped, SIGINT shielded). Never add a second-Ctrl-C release or a keypress
   that escapes a safe return. In `g1 start`, **Esc stops** the running built-in, routine or task to its
   neutral and the session goes on; Ctrl-C clears the line or, with a skill running, stops it like Esc; **Ctrl-C
-  twice** on an empty line exits (so do /quit, SIGTERM, SIGHUP), stopping anything running first. Every stop
+  twice** on an empty line exits (so do /exit, SIGTERM, SIGHUP), stopping anything running first. Every stop
   is SIGINT to the process (the UI thread sends it; skills run on the main thread), so every stop takes the
   one shielded path and nothing cuts a return short. With nothing running, Esc stops the live voice talking
   (`Session.stop_speech`: PlayStop and the reply cancelled; nothing moves, so not SIGINT). The remote's
@@ -252,7 +256,7 @@ root via `pythonpath`. `limits.ROOT` is the repo root (configs/, tasks/, assets/
   `point` aiming only along the torso's heading (the shoulder is 12 cm right of the camera), so it missed.
 - **A task may take a slot.** task.json `fill` declares each `{name}` its instruction names (a note and the
   default `g1 run` uses, which the twin's `success` is scored on); `load_task(d, fill=...)` fills and cleans them
-  (`task_fill_max_chars`). In g1 start the model fills them through `run_task`'s arguments (`/task point_at water
+  (`task_fill_max_chars`), and drops `success` when a value is not its default (the criteria name the default's object). In g1 start the model fills them through `run_task`'s arguments (`/task point_at water
   bottle` when typed); a task with an unfilled slot is refused and asked again. `"session": false` keeps a task out
   of g1 start (not yet tried on the robot); `g1 run` and `g1 bench` still run it.
 - **g1 start's chat sees on demand.** Its `see` tool takes the camera's newest frame (switching the camera on if
@@ -296,6 +300,10 @@ root via `pythonpath`. `limits.ROOT` is the repo root (configs/, tasks/, assets/
   tunable). Call it the *walker* or the *gait network* (never a policy). It drives legs and waist in FSM 4
   (Balance only) and 200/500; `Onboard.tick` corrects its command with the twin's velocity estimate
   (`twin_vel_feedback`, `twin_vel_integral`), only while walking, never pushing a walk into Balance.
+  `g1 start --sim` is the session's whole robot path on one `TwinProcess` (`console.open_session`): every client
+  gets the twin's iface and domain explicitly (the SDK's DDS setup is one per process, and `dds_domain(lo0)` is not
+  the twin's), runs go through `run_once(twin=)`, and what only the session asks of the robot (FSMs 501/801/802,
+  stored moves, PlayStream, the mic multicast) the twin answers with stand-ins, never the session with a sim path.
 - The twin blends arm_sdk as the robot does: target, kp and kd all `(1-w)*onboard + w*arm_sdk`, so the arms
   sag under gravity at kp 60 in sim too, and a joint left out of the message (kp 0 at weight 1) goes limp.
   While it walks, the walker holds the waist (yaw, roll, pitch) whatever arm_sdk sends, as the real G1's
@@ -311,7 +319,8 @@ root via `pythonpath`. `limits.ROOT` is the repo root (configs/, tasks/, assets/
 - **The twin judges sim runs.** A task's `success` (task.json) is scored by `g1/twin/core.py:Evaluator` from
   the simulator's truth every tick (the arm's ray to a target, the feet's drift, forbidden contacts, a fall),
   sent back in the twin's Summary, and labels the `--sim` run (`cli.twin_verdict`, `outcome_source: twin`,
-  `false_done`). Feet, not pelvis: the pelvis twists over planted feet. Never sent to the model.
+  `false_done`). Each run starts its scoring with the twin service's `Begin` (sent by `RobotEnv.reset`), so a
+  twin that outlives many runs (g1 start --sim) scores each from its own start. Feet, not pelvis: the pelvis twists over planted feet. Never sent to the model.
 - **The model knows only what the robot knows**: its tools, the camera, the task's objective and rules,
   its own joints (measured), IMU and commands, and its own earlier turns. Never the room's layout (no
   furniture, wall or object positions or sizes) and never the twin's truth (true base pose, contacts), in sim

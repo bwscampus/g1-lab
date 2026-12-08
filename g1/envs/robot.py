@@ -571,6 +571,8 @@ class RobotEnv(Env):
         self._tick_at = None              # when the last tick ended, for the longest gap between two
         self.max_tick_gap = 0.0
         self._health_at = self.link.now()
+        if self.args.sim:
+            self._twin_begin()
         return q0
 
     def frame(self):
@@ -763,14 +765,33 @@ class RobotEnv(Env):
             print("robot: no tick overruns")
         return ok
 
+    def _twin_client(self):
+        client = self.link.twin_client()
+        client.SetTimeout(limits.get("twin_summary_timeout_s"))
+        client.Init()
+        return client
+
+    def _twin_begin(self) -> None:
+        """Tell the twin the run starts here: it scores this run's success criteria and speaks its voices
+        from now (a twin outlives many runs in g1 start --sim). Refused criteria end the run."""
+        spec = {"success": getattr(self.args, "success", None), "voices": getattr(self.args, "voices", None) or []}
+        for attempt in range(2):         # as the verdict: a loaded machine can miss one reply
+            try:
+                code, data = self._twin_client().Begin(spec)
+            except Exception as e:
+                code, data = -1, {"error": f"{type(e).__name__}: {e}"}
+            if code == 0 or not sdk.is_transport(code):
+                break
+            print(f"twin: no answer to begin ({sdk.explain(code)}), asking again")
+        if code != 0:
+            why = (data or {}).get("error") if isinstance(data, dict) else None
+            raise SystemExit(f"twin: refused the run's start ({why or sdk.explain(code)})")
+
     def _twin_verdict(self) -> bool:
         """What only the twin knows: did it fall, where did the base really go."""
         for attempt in range(2):         # a loaded machine can miss one reply; the verdict is worth a second ask
             try:
-                client = self.link.twin_client()
-                client.SetTimeout(limits.get("twin_summary_timeout_s"))
-                client.Init()
-                code, report = client.Summary()
+                code, report = self._twin_client().Summary()
             except Exception as e:
                 code, report = -1, f"{type(e).__name__}: {e}"
             if code == 0 or not sdk.is_transport(code):
@@ -862,11 +883,17 @@ def status_main(argv: list[str]) -> int:
     iface = os.environ.get("UNITREE_IFACE")
     if not iface:
         p.error("set UNITREE_IFACE=<iface or IP> in .env")
-    seconds = limits.get("status_probe_s")
     try:
-        out = probe(iface, seconds, os.environ.get("G1_VERBOSE", "") not in ("", "0"))
+        return status_report(iface)
     except ImportError as e:
         p.error(f"unitree_sdk2py is not installed ({e})")
+
+
+def status_report(iface: str, domain: Optional[int] = None) -> int:
+    """Probe and print the three lines (g1 status; g1 start's /status, on the twin's iface and domain
+    with --sim)."""
+    seconds = limits.get("status_probe_s")
+    out = probe(iface, seconds, os.environ.get("G1_VERBOSE", "") not in ("", "0"), domain=domain)
     ls = out["lowstate"]
     print(f"lowstate: {ls['count']} messages in {seconds:.0f}s on {iface} = {ls['rate']:.0f}/s"
           + (f", newest {ls['age_ms']:.0f} ms old" if ls["count"] else "")

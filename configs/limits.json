@@ -150,6 +150,7 @@
     "health_period_s":            {"value": 1.0,    "unit": "s",      "source": "repo",       "note": "G1_VERBOSE=1: the health line is printed this often"},
 
     "twin_physics_dt_s":          {"value": 0.002, "unit": "s",     "source": "unitree",    "note": "twin physics step (500 Hz PD); the walker runs every 10th, at 50 Hz like the robot's controller"},
+    "twin_mimic_s":               {"value": 4.0,   "unit": "s",     "source": "guess",      "note": "twin: how long a stand-in stored move (SetFsmId 550<id>) plays before it ends in FSM 802"},
     "twin_fsm_delay_s":           {"value": 0.5,   "unit": "s",     "source": "guess",      "note": "twin: how long a SetFsmId takes before GetFsmId reports the new FSM; time the robot and correct this"},
     "twin_lock_stand_s":          {"value": 2.0,   "unit": "s",     "source": "guess",      "note": "twin: FSM 4 (locked stand) moves every joint to the stand pose over this long"},
     "twin_damp_kd":               {"value": 5.0,   "unit": "N m s/rad", "source": "guess",  "note": "twin: joint damping in FSM 1 (damp)"},

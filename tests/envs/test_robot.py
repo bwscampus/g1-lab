@@ -264,6 +264,21 @@ def test_probe_verdicts(monkeypatch, capsys):
     assert "UNITREE_IFACE" in capsys.readouterr().err
 
 
+def test_status_report_probes_the_domain_it_is_given(monkeypatch, capsys):
+    """g1 start --sim's /status: the twin's iface and reserved domain, not .env's."""
+    from g1.envs.robot import status_report
+    seen = {}
+
+    def probe(iface, seconds, verbose, **kw):
+        seen.update(iface=iface, **kw)
+        return {"lowstate": {"count": 5, "rate": 5.0, "age_ms": 1.0},
+                "rpc": {"code": 0, "fsm": 802, "explain": "ok", "elapsed_s": 0.001}, "verdict": "link ok, FSM 802"}
+    monkeypatch.setattr("g1.envs.robot.probe", probe)
+    monkeypatch.delenv("UNITREE_IFACE", raising=False)
+    assert status_report("lo0", 123) == 0 and seen == {"iface": "lo0", "domain": 123}
+    assert "verdict:  link ok, FSM 802" in capsys.readouterr().out
+
+
 
 def test_settings_come_from_the_environment(monkeypatch):
     monkeypatch.setenv("UNITREE_IFACE", "en7")

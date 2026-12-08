@@ -56,6 +56,7 @@ ARM_RAY = ("right_shoulder_pitch_link", "right_wrist_yaw_link")
 FEET = ("left_ankle_roll_link", "right_ankle_roll_link")
 SUCCESS_KEYS = ("point_at", "requests", "within_deg", "for_s", "feet_drift_max_m", "feet_yaw_drift_max_deg",
                 "no_contact")
+TRUTH_LOG_MAX = 36000                       # an hour of truth at 10 Hz (plumbing)
 
 
 @dataclass
@@ -265,7 +266,7 @@ class Twin:
         self._audio: collections.deque[str] = collections.deque()   # rt/audio_msg, for the transports
         self.onboard = Onboard(self.model, fsm)
         self.services = Services(self.onboard, lambda: float(self.data.time), voice, summary=self.report,
-                                 on_tts=self._speak)
+                                 on_tts=self._speak, begin=self.begin)
         self.torso = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, "torso_link")
         self._sensor = {n: (self.model.sensor(n).adr[0], self.model.sensor(n).dim[0])
                         for n in ("imu_quat", "imu_gyro", "imu_acc")}
@@ -296,7 +297,9 @@ class Twin:
             self.onboard.reset(self.start_fsm, keep_gait=True)   # the walker keeps its history
             self.services.log.clear()
             self.steps = 0
-            self.truth_log: list[list[float]] = []    # [monotonic s, x, y, yaw]: the host's trace lines up on it
+            # [monotonic s, x, y, yaw]: the host's trace lines up on it. Bounded: a twin can outlive many runs
+            # (g1 start --sim), and Begin clears it for each
+            self.truth_log: collections.deque[list[float]] = collections.deque(maxlen=TRUTH_LOG_MAX)
             self._truth_at = -math.inf
             self._voices_t0: float | None = None      # the first rt/arm_sdk: the voices' at_s count from here
             self.voiced_at: list[float] = []          # when each voice was spoken (sim s)
@@ -308,6 +311,10 @@ class Twin:
     def call(self, service: str, api: int, parameter: str) -> tuple[int, str]:
         with self.lock:
             return self.services.call(service, api, parameter)
+
+    def play_stream(self, pcm: bytes) -> int:
+        with self.lock:
+            return self.services.play_stream(pcm)
 
     def on_arm_sdk(self, cmd: ArmSdkCommand) -> None:
         with self.lock:
@@ -404,6 +411,32 @@ class Twin:
         return (float(self.data.qpos[0]), float(self.data.qpos[1]),
                 math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
 
+    def begin(self, success: dict | None, voices=()) -> None:
+        """A run starts (RobotEnv.reset sends the twin service's Begin): its success criteria and voices,
+        and everything a Summary reports, count from here. A twin started for one run gets the same
+        criteria it was launched with; one that outlives many (g1 start --sim) is scored per run. A fall
+        stays recorded: the robot is still lying there. Bad criteria raise ValueError, nothing changed."""
+        voices = [{"at_s": float(v["at_s"]), "text": str(v["text"]), "language": str(v.get("language", "en"))}
+                  for v in voices or ()]
+        with self.lock:
+            kept = self.voices
+            self.voices = voices
+            try:
+                evaluator = Evaluator(self, success) if success else None
+            except (KeyError, TypeError, ValueError):
+                self.voices = kept
+                raise
+            self.evaluator = evaluator
+            self._voices_t0 = None
+            self.voiced_at = []
+            self.truth_log.clear()
+            self._truth_at = -math.inf
+            o = self.onboard
+            o.saturated[:] = 0
+            o.walk_ticks = 0
+            o.waist_raised = 0
+            self.mark_start()
+
     def mark_start(self) -> None:
         """Measure base_pose() from here (the program's start); the scoring starts again too."""
         self.start = self.truth()
@@ -431,7 +464,7 @@ class Twin:
                                    for i, n in enumerate(self.onboard.saturated) if n},
                 "evaluation": None if self.evaluator is None else self.evaluator.result(),
                 "voiced_at": [round(t - (self._voices_t0 or 0.0), 3) for t in self.voiced_at],
-                "truth": self.truth_log, "summary": self.summary()}
+                "truth": list(self.truth_log), "summary": self.summary()}
 
     def summary(self) -> str:
         o = self.onboard

@@ -204,6 +204,26 @@ def test_a_routine_runs_records_and_traces(tmp_path, capsys):
     assert "result: success" in capsys.readouterr().out
 
 
+def test_a_run_on_a_running_twin_starts_none_and_uses_its_link(tmp_path, monkeypatch):
+    """g1 start --sim: the session's twin serves every run; run_once starts no twin of its own."""
+    import g1.cli as cli
+    import g1.twin.main
+
+    def no_twin(*a, **k):
+        raise AssertionError("run_once started a twin")
+    monkeypatch.setattr(g1.twin.main, "TwinProcess", no_twin)
+    seen = {}
+
+    def run(program, env, max_time):
+        seen.update(iface=env.args.iface, domain=env.args.domain, sim=env.args.sim)
+        return True
+    monkeypatch.setattr(cli, "run", run)
+    twin = type("Twin", (), {"iface": "lo0", "domain": 142})()
+    code, folder = cli.run_once(routine_spec(tmp_path), sim=True, mode="standing", twin=twin)
+    assert code == 0 and seen == {"iface": "lo0", "domain": 142, "sim": True}
+    assert json.loads((folder / "summary.json").read_text())["env"] == "sim"
+
+
 def test_gantry_never_walks(tmp_path, capsys):
     from g1.cli import run_task
     task = routine_spec(tmp_path, base=[{"t0": 0.0, "t1": 1.5, "vx": 0.2}])
