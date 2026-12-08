@@ -67,7 +67,7 @@ g1 start --mode standing|gantry      # the robot only: one interactive session (
                                      # plain text is chat (as if said); the model answers or
                                      # chooses a built-in (5xx/6xx move; standing only; it never walks), a routine or a task
                                      # (model-chosen ones confirmed y/N). /routine /task /move /say call one directly;
-                                     # /skills /mode /fsm /mic /speaker /camera /lidar /memory /soul /status /help /quit. Esc stops what runs, to
+                                     # /skills /mode /fsm /mic /speaker /camera /lidar /memory /soul /status /help /exit. Esc stops what runs, to
                                      # neutral (or the voice talking); Ctrl-C clears the line (stops a running skill); Ctrl-C twice exits. Modes never change
                                      # the FSM, they block FSMs (gantry: only 0 1 4 200; standing: not 0 1); /fsm ID switches; the
                                      # start brings it up 0 -> 1 -> 4 -> 802 standing, -> 200 gantry (y/N); quitting changes no FSM
@@ -185,7 +185,7 @@ root via `pythonpath`. `limits.ROOT` is the repo root (configs/, tasks/, assets/
   weight → 0 over 2 s, base stopped, SIGINT shielded). Never add a second-Ctrl-C release or a keypress
   that escapes a safe return. In `g1 start`, **Esc stops** the running built-in, routine or task to its
   neutral and the session goes on; Ctrl-C clears the line or, with a skill running, stops it like Esc; **Ctrl-C
-  twice** on an empty line exits (so do /quit, SIGTERM, SIGHUP), stopping anything running first. Every stop
+  twice** on an empty line exits (so do /exit, SIGTERM, SIGHUP), stopping anything running first. Every stop
   is SIGINT to the process (the UI thread sends it; skills run on the main thread), so every stop takes the
   one shielded path and nothing cuts a return short. With nothing running, Esc stops the live voice talking
   (`Session.stop_speech`: PlayStop and the reply cancelled; nothing moves, so not SIGINT). The remote's

@@ -26,7 +26,7 @@ from g1.session import Command, RoutineInfo, Session, TaskInfo
     ("/camera on", "camera", ["on"], ""),
     ("/lidar on", "lidar", ["on"], ""),
     ("/skills", "skills", [], ""), ("/status", "status", [], ""), ("/stop", "stop", [], ""),
-    ("/help", "help", [], ""), ("/QUIT", "quit", [], ""),
+    ("/help", "help", [], ""), ("/EXIT", "exit", [], ""),
 ])
 def test_every_command_parses(line, name, args, text):
     cmd = parse(line)
@@ -75,7 +75,7 @@ def test_lines_go_to_the_session_and_info_is_answered_at_once():
     c.submit("/fly")
     assert [s.events.get_nowait().name for _ in range(2)] == ["chat", "routine"] and s.events.empty()
     text = "\n".join(out)
-    assert "/routine tpose" in text and "/quit" in text and "unknown command /fly" in text
+    assert "/routine tpose" in text and "/exit" in text and "unknown command /fly" in text
 
 
 def test_esc_stops_only_what_runs():
@@ -99,13 +99,13 @@ def test_ctrl_c_clears_stops_or_exits_on_the_second_press():
     assert c2.ctrl_c("") == "stopped" and stops2 == [True] and not s2.quit.is_set()   # a reflex Ctrl-C stops the robot
 
 
-def test_quit_while_busy_stops_first_and_mode_waits_for_esc():
+def test_exit_while_busy_stops_first_and_mode_waits_for_esc():
     c, s, out, stops, _ = console(busy=True)
     c.submit("/mode gantry")
     assert s.events.empty() and "Esc to stop it first" in out[-1]
     c.submit("/camera on")
     assert s.events.get_nowait().name == "camera" and "queued" in out[-1]
-    c.submit("/quit")
+    c.submit("/exit")
     assert s.quit.is_set() and stops == [True] and "back to neutral" in out[-1]
 
 
