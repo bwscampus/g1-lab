@@ -102,9 +102,8 @@ class SimEnv(RobotEnv):
         super().setup()
 
     def reset(self) -> np.ndarray:
-        q = super().reset()                 # the robot's own hand-over: release, a fresh LowState
-        self._t0 = self.twin.time           # the program's clock and base pose start here
-        self.twin.mark_start()
+        q = super().reset()                 # the robot's own hand-over: release, a fresh LowState, the twin's Begin
+        self._t0 = self.twin.time           # the program's clock starts here (Begin started the base pose)
         self.monitor.reset()
         return q
 

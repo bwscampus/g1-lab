@@ -6,7 +6,7 @@ in-process on sim time (``g1/twin/loopback.py:LoopbackLink``).
     loco() / audio()          LocoClient / AudioClient
     mimic(loco)               LocoClient + GetMimicMotion (the robot's stored motions; g1 moves)
     arm_action()              the arm service: preset and taught upper-body actions (g1 moves)
-    twin_client()             the twin's own service (Summary), only when talking to a twin
+    twin_client()             the twin's own service (Begin, Summary), only when talking to a twin
     lowstate(callback)        subscribe rt/lowstate (short probes only: g1 status, g1 moves)
     lowstate_reader()         rt/lowstate read on demand, the newest sample (a run's ArmSdk)
     audio_msg(callback)       subscribe rt/audio_msg: the robot's speech recognition (g1/microphone.py)
@@ -110,17 +110,22 @@ class DdsLink:
         from unitree_sdk2py.rpc.client import Client
 
         class TwinClient(Client):
-            """``g1 twin``'s service: one call, its verdict (see g1/twin/services.py)."""
+            """``g1 twin``'s service: a run begins, and its verdict (see g1/twin/services.py)."""
             def __init__(self):
                 super().__init__("twin", False)
 
             def Init(self):
                 self._SetApiVerson("1.0.0.0")
                 self._RegistApi(9001, 0)
+                self._RegistApi(9002, 0)
 
             def Summary(self):
                 code, data = self._Call(9001, "{}")
                 return (code, json.loads(data)) if code == 0 else (code, None)
+
+            def Begin(self, spec: dict):
+                code, data = self._Call(9002, json.dumps(spec))
+                return code, (json.loads(data) if data else None)
         return TwinClient()
 
     def robot_state(self):

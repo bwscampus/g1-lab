@@ -235,6 +235,8 @@ def test_the_mic_socket_reads_packets():
         mic.close()
     assert membership("239.168.123.161", "192.168.123.164") == socket.inet_aton("239.168.123.161") + \
         socket.inet_aton("192.168.123.164")
+    for lo in ("lo0", "lo"):                         # g1 start --sim: the twin sends on loopback
+        assert membership("239.168.123.161", lo) == socket.inet_aton("239.168.123.161") + socket.inet_aton("127.0.0.1")
 
 
 # -- the process -----------------------------------------------------------------------------------

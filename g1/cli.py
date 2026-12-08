@@ -168,7 +168,8 @@ def _start_view(env: Env, program: Runnable):
 def run_settings(task: Optional[dict] = None, *, sim: bool = False, mode: Optional[str] = None,
                  view: bool = False, **overrides) -> argparse.Namespace:
     """Everything an env reads, from the task, configs/limits.json and the environment.
-    The CLI decides only sim or robot, the mode, and the live view; ``overrides`` are for tests."""
+    The CLI decides only sim or robot, the mode, and the live view; ``overrides`` are for tests and for
+    callers that hold the link (g1 start shares its clients, and with --sim the twin's iface and domain)."""
     from g1.envs.scene import parse_object
     task = task or {}
     s = argparse.Namespace(
@@ -217,12 +218,13 @@ def run_task(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
 
 def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, env: Optional[Env] = None,
              headless: bool = False, program: Optional[Runnable] = None, ask: bool = True,
-             settings: Optional[dict] = None) -> tuple[int, Optional[Path]]:
+             settings: Optional[dict] = None, twin=None) -> tuple[int, Optional[Path]]:
     """``run_task``, also returning the run's folder (None if it was not kept). ``headless``:
     the twin without its window (g1 bench). ``program``: play this instead of the task's own (a
     test's chain; ``task`` then only names and places the records). ``ask``: after a robot run,
     ask whether to keep it and the verdict (talk runs keep it unreviewed). ``settings``: extra env
-    settings (talk shares its microphone)."""
+    settings (talk shares its microphone). ``twin``: a twin already running (g1 start --sim's, with
+    ``iface`` and ``domain``) to run on instead of starting one; the run begins on it (RobotEnv.reset)."""
     from datetime import datetime
     from g1.agent.task import (code_snapshot, label_run, record_result, run_config, run_dir, update_summary,
                                write_config, write_status)
@@ -259,10 +261,12 @@ def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
     print(f"== {task['name']} ({'instruction' if task['instruction'] else 'routine' if task.get('routine') else 'program'}) @ "
           f"{'the twin' if sim else 'the robot'}, mode {mode} ==")
     if sim and not in_process:
+        from contextlib import nullcontext
         from g1.twin.main import TwinProcess
         # the MuJoCo window always; G1_TWIN_HEADLESS=1 is for tests only
         window = not headless and os.environ.get("G1_TWIN_HEADLESS", "") in ("", "0")
-        with TwinProcess(task, mode=mode, viewer=window, camera=program.uses_camera) as twin:
+        with (nullcontext(twin) if twin is not None
+              else TwinProcess(task, mode=mode, viewer=window, camera=program.uses_camera)) as twin:
             settings.iface, settings.domain = twin.iface, twin.domain
             ok = run(program, env, max_time=task["max_time_s"])
     else:

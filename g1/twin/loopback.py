@@ -175,12 +175,16 @@ class LoopbackAudio(_Client):
 
 
 class LoopbackTwin(_Client):
-    """The twin's own service, ``Summary``, as ``envs/link.py:DdsLink.twin`` calls it."""
+    """The twin's own service, ``Begin`` and ``Summary``, as ``envs/link.py:DdsLink.twin_client`` calls it."""
     service = "twin"
 
     def Summary(self):
         code, data = self._Call(9001, "{}")
         return (code, json.loads(data)) if code == 0 else (code, None)
+
+    def Begin(self, spec: dict):
+        code, data = self._Call(9002, json.dumps(spec))
+        return code, (json.loads(data) if data else None)
 
 
 class _LatestLowState:

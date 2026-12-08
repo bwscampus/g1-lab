@@ -175,6 +175,8 @@ def load_task(directory: Path | str, fill: Optional[dict] = None) -> dict:
     task["template"] = task["instruction"]
     if task["fill"]:
         task["instruction"], task["filled"] = fill_instruction(task["instruction"], task["fill"], fill)
+        if any(v.lower() != task["fill"][k]["default"].lower() for k, v in task["filled"].items()):
+            task["success"] = None          # the twin's criteria name the defaults' objects: not this run's
     task["dir"] = d
     task["name"] = d.name
     if task["camera_size"]:

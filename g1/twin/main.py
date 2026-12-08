@@ -48,6 +48,9 @@ def _parser() -> argparse.ArgumentParser:
                    help="the task's success criteria, scored on the twin (task.json success)")
     p.add_argument("--voices", type=json.loads, default=[], metavar="JSON",
                    help="a person speaking to it: [{at_s, text}], heard on rt/audio_msg (task.json voices)")
+    p.add_argument("--laptop-audio", action="store_true",
+                   help="this computer's speaker plays PlayStream and its mic is sent as the robot's mic multicast "
+                        "(g1 start --sim's live voice)")
     p.add_argument("--seconds", type=float, default=None, help="stop after this long (default: until Ctrl-C)")
     return p
 
@@ -156,6 +159,7 @@ class TwinProcess:
     READY = "twin: serving"
 
     def __init__(self, task: dict, *, mode: str = "standing", viewer: bool = False, camera: bool = True,
+                 fsm: int | None = None, laptop_audio: bool = False,
                  timeout: float = limits.get("twin_start_timeout_s")) -> None:
         import os
         self.iface = "lo0" if sys.platform == "darwin" else "lo"
@@ -180,6 +184,10 @@ class TwinProcess:
             self.cmd += ["--voices", json.dumps(task["voices"])]
         if mode == "gantry":
             self.cmd.append("--gantry")
+        if fsm is not None:
+            self.cmd += ["--fsm", str(fsm)]
+        if laptop_audio:
+            self.cmd.append("--laptop-audio")
         if not viewer:
             self.cmd.append("--headless")
         if not camera:
@@ -217,6 +225,11 @@ class TwinProcess:
                 self.__exit__()
                 raise SystemExit("the twin did not start:\n" + "\n".join(lines[-20:]))
         return self
+
+    @property
+    def alive(self) -> bool:
+        """Still serving (closing its window ends it)."""
+        return self.proc is not None and self.proc.poll() is None
 
     def __exit__(self, *exc) -> None:
         if self.proc is None:

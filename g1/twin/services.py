@@ -9,13 +9,17 @@ loopback and the DDS servers of ``g1 twin``.
                    1010 LED (logged)
   motion_switcher  1001 CheckMode ("ai"), 1003 ReleaseMode
   twin             9001 Summary: the twin's own verdict, which no robot can give (did it
-                   fall, where is the base really); ``g1 run --sim`` reads it at the end
+                   fall, where is the base really); ``g1 run --sim`` reads it at the end.
+                   9002 Begin {"success", "voices"}: a run starts (RobotEnv.reset); the scoring,
+                   the voices and the Summary's counters start again (one twin, many runs:
+                   g1 start --sim). Bad criteria answer 3204 with {"error"}
 
 Anything else answers 3203 (API not implemented), which is what an unknown id gets
 from the robot too.
 """
 from __future__ import annotations
 
+import collections
 import json
 
 from g1.core import limits
@@ -27,19 +31,21 @@ BAD_PARAMETER = 3204
 # comm/motion_switcher/motion_switcher_api.py)
 SERVICES = {"sport": "1.0.0.0", "voice": "1.0.0.0", "motion_switcher": "1.0.0.1", "twin": "1.0.0.0"}
 APIS = {"sport": (7001, 7101, 7105, 7106), "voice": (1001, 1005, 1006, 1010), "motion_switcher": (1001, 1003),
-        "twin": (9001,)}
-TWIN_SUMMARY = 9001
+        "twin": (9001, 9002)}
+TWIN_SUMMARY, TWIN_BEGIN = 9001, 9002
+LOG_MAX = 10000                                # the newest calls kept (plumbing: a twin may run for hours)
 
 
 class Services:
-    def __init__(self, onboard, clock, voice: str = "sim", summary=None, on_tts=None) -> None:
+    def __init__(self, onboard, clock, voice: str = "sim", summary=None, on_tts=None, begin=None) -> None:
         self.onboard = onboard
         self.summary = summary                 # () -> dict, the twin's own report
+        self.begin = begin                     # (success, voices) -> None, a run starts
         self.on_tts = on_tts                   # (text) -> None: the twin's speaker starts playing
         self.clock = clock                     # sim seconds
         self.voice = voice                     # the prefix spoken text is printed with
         self.volume = int(limits.get("twin_volume"))
-        self.log: list[dict] = []              # every call: t, service, api, parameter, code
+        self.log: collections.deque[dict] = collections.deque(maxlen=LOG_MAX)   # each call: t, service, api, parameter, code
         self.spoken: list[str] = []
 
     def call(self, service: str, api: int, parameter: str) -> tuple[int, str]:
@@ -100,4 +106,10 @@ class Services:
     def _twin(self, api: int, p: dict) -> tuple[int, str]:
         if api == TWIN_SUMMARY and self.summary is not None:
             return 0, json.dumps(self.summary())
+        if api == TWIN_BEGIN and self.begin is not None:
+            try:
+                self.begin(p.get("success"), p.get("voices") or ())
+            except (KeyError, TypeError, ValueError) as e:
+                return BAD_PARAMETER, json.dumps({"error": str(e)})
+            return 0, ""
         return NOT_IMPLEMENTED, ""
