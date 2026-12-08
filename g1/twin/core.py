@@ -312,6 +312,10 @@ class Twin:
         with self.lock:
             return self.services.call(service, api, parameter)
 
+    def play_stream(self, pcm: bytes) -> int:
+        with self.lock:
+            return self.services.play_stream(pcm)
+
     def on_arm_sdk(self, cmd: ArmSdkCommand) -> None:
         with self.lock:
             if self._voices_t0 is None:

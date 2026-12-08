@@ -9,6 +9,10 @@ exactly as against the G1, and stops it at the end. ``--mode gantry`` hangs it f
 a rope. It always opens the MuJoCo window (under mjpython on macOS); only the tests
 run it headless (``G1_TWIN_HEADLESS=1``). The process
 itself is ``python -m g1.twin.main serve ...``, not a user command.
+
+``g1 start --sim`` starts one for the whole session (the session-visible tasks' room and objects; each run
+scored from its own Begin), with ``--laptop-audio``: this computer's speaker and mic stand in for the
+robot's (``audio.py``).
 """
 from __future__ import annotations
 
@@ -81,6 +85,15 @@ def run(args: argparse.Namespace) -> int:
         h, w = args.camera_size or HEAD_CAMERA_SIZE
         renderer = mujoco.Renderer(twin.model, h, w)
         writer = FrameWriter(args.domain, h, w)
+    audio = None
+    if args.laptop_audio:
+        from g1.twin.audio import LaptopAudio
+        audio = LaptopAudio()
+        if audio.start():
+            twin.services.speaker = audio
+        else:
+            audio.close()
+            audio = None
     stopping = []
     signal.signal(signal.SIGTERM, lambda *a: stopping.append(1))
     print(f"twin: serving on {args.iface}, DDS domain {args.domain}, FSM {fsm}"
@@ -115,6 +128,8 @@ def run(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        if audio is not None:
+            audio.close()
         bridge.stop()
         if writer is not None:
             writer.close()

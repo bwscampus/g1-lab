@@ -68,3 +68,28 @@ def test_services_answer_the_api_ids_the_sdk_registers():
             loco_api.ROBOT_API_ID_LOCO_SET_VELOCITY, loco_api.ROBOT_API_ID_LOCO_SET_ARM_TASK} <= set(APIS["sport"])
     assert {audio_api.ROBOT_API_ID_AUDIO_TTS, audio_api.ROBOT_API_ID_AUDIO_GET_VOLUME,
             audio_api.ROBOT_API_ID_AUDIO_SET_VOLUME} <= set(APIS["voice"])
+
+
+
+def test_arm_and_mimic_calls_match_the_links(monkeypatch):
+    """g1 start --sim's stored moves: the loopback sends what envs/link.py's clients send."""
+    client = pytest.importorskip("unitree_sdk2py.rpc.client")
+    from g1.envs.link import DdsLink
+    from g1.twin.loopback import LoopbackArmAction, LoopbackLoco, LoopbackMimic
+    monkeypatch.setattr(client.Client, "__init__", lambda self, *a, **k: None)    # no DDS channels
+    real = DdsLink().arm_action()
+    real.sent = []
+    real._Call = lambda api, parameter: (real.sent.append((api, json.loads(parameter))), (0, "[]"))[1]
+    twin = Recorder()
+    ours = LoopbackArmAction(twin)
+    for name, args in [("GetActionList", ()), ("ExecuteAction", (18,)), ("ExecuteCustomAction", ("dance",)),
+                       ("StopCustomAction", ())]:
+        assert getattr(ours, name)(*args)[0] == getattr(real, name)(*args)[0], name
+    assert twin.calls == real.sent
+    loco = type("Loco", (), {"_RegistApi": lambda self, *a: None})()
+    loco.sent = []
+    loco._Call = lambda api, parameter: (loco.sent.append((api, json.loads(parameter))), (0, "{}"))[1]
+    twin = Recorder()
+    LoopbackMimic(LoopbackLoco(twin)).GetMimicMotion()
+    DdsLink().mimic(loco).GetMimicMotion()
+    assert twin.calls == loco.sent
