@@ -721,11 +721,13 @@ def live(*replies, fails=0, engine="realtime", **kw):
     """A session with the live voice connected (``fails``: that many connections fail first)."""
     voices, tries = [], {"n": 0}
 
-    def factory(instructions, tools, on_event, *, muted, speaker_on):
+    def factory(instructions, tools, on_event, *, muted, speaker_on, settings):
         tries["n"] += 1
         if tries["n"] <= fails:
             raise ConnectionError("no network")
-        voices.append(FakeVoice(instructions, tools, on_event, muted=muted, speaker_on=speaker_on, engine=engine))
+        voices.append(FakeVoice(instructions, tools, on_event, muted=muted, speaker_on=speaker_on,
+                                engine=settings["engine"]))
+        voices[-1].settings = settings
         return voices[-1]
     s, mic, clock = make(*replies, voice_factory=factory, voice_engine=engine, **kw)
     s.start_voice()
@@ -744,7 +746,7 @@ def test_the_live_voice_gets_the_menu_without_say_and_rules_to_decide_fast(capsy
     assert "say" not in names and {"move", "play_routine", "run_task", "remember", "ignore"} <= set(names)
     assert not any("say" in t["function"]["parameters"].get("properties", {}) for t in v.tools)
     assert "Decide fast" in v.instructions and "Never plan the steps" in v.instructions and "{object}" in v.instructions
-    assert v.muted is False and s.live and "voice realtime" in s.status()      # make() turned the mic on
+    assert v.muted is False and s.live and "voice gpt-realtime-2.1/marin" in s.status()   # make() turned the mic on
     assert "voice: live (realtime: gpt-realtime-test, voice marin)" in capsys.readouterr().out
 
 
@@ -809,10 +811,10 @@ def test_what_the_voice_hears_and_says_is_the_history_and_typed_chat_goes_to_it(
 def test_the_mic_speaker_and_esc_reach_the_live_voice():
     from g1.console import Console
     s, voices, _ = live()
-    v = voices[0]
     s.set_mic(False)
-    assert v.muted is True
+    assert voices[0].alive is False                                                   # off: disconnected
     s.set_mic(True)
+    v = voices[1]
     s.set_speaker(False)
     assert v.muted is False and v.speaker_on is False
     console = Console(s, interrupt=lambda: None, out=lambda line: None)
@@ -833,9 +835,73 @@ def test_a_lost_voice_is_reopened_then_the_session_falls_back(capsys):
         if s.voice is None:
             break
         s.handle(Command("voice", data=("closed", "network")))
-    assert not s.live and "TtsMaker from now on" in capsys.readouterr().out
+    assert not s.live and "TtsMaker until /mic on tries again" in capsys.readouterr().out
     s.speak("Hello.")
     assert s.audio.said == ["Hello."]                                                 # the robot's own voice again
+    s.voice_factory = lambda *a, **k: voices.append(FakeVoice("", [], None, muted=False, speaker_on=True)) or voices[-1]
+    s.set_mic(True)                                                                   # tries again
+    assert s.live and s.voice is voices[-1]
+
+
+def test_a_voice_the_model_ends_after_a_long_idle_is_reopened_without_counting(capsys):
+    s, voices, tries = live()
+    for n in range(int(session_module.limits.get("voice_restarts_max")) + 2):
+        s.sleep(session_module.limits.get("voice_stable_s"))           # each connection lasted a while
+        s.handle(Command("voice", data=("closed", "session idle")))
+        assert s.live and len(voices) == n + 2                          # never on the unitree engine
+    assert "connection lost after 120 s (session idle)" in capsys.readouterr().out
+    s.handle(Command("voice", data=("closed", "network")))             # quick drops still count
+    assert s._voice_restarts == 1
+
+
+def test_mic_off_disconnects_the_voice_and_mic_on_connects_it(capsys):
+    s, voices, tries = live(("say", {"text": "Typed: hi."}))
+    s.set_mic(False)
+    assert not s.live and voices[0].alive is False and "mic off" in s.status()
+    assert "voice realtime" not in s.status() and "voice gpt-realtime-2.1/marin" in s.status()
+    assert "the live voice is disconnected" in capsys.readouterr().out
+    s.handle(Command("voice", data=("delegation", "del_1")))           # queued before it closed: dropped
+    heard(s.mic, "hello robot")
+    s.sleep(5.0)
+    assert s.heard() is None                                            # nor the robot's speech recognition
+    s.chat("hi")
+    assert s.audio.said == ["Typed: hi."]                               # typed: the chat model and TtsMaker
+    s.set_mic(True)
+    assert s.live and len(voices) == 2 and voices[1].muted is False
+    s.sleep(5.0)
+    assert s.heard() is None                                            # said while it was off: never answered
+
+
+def test_voice_switches_the_engine_the_model_or_the_voice_for_the_session(capsys):
+    s, voices, tries = live(engine="gpt-live")
+    s.set_voice("")
+    out = capsys.readouterr().out
+    assert "gpt-live-1.1/marin (gpt-live, live)" in out and "pearl" in out and "unitree" in out
+    s.set_voice("pearl")
+    assert len(voices) == 2 and voices[0].alive is False and voices[1].settings["voice"] == "pearl"
+    assert s.voice_label() == "gpt-live-1.1/pearl" and "gpt-live-1.1/pearl" in s.status()
+    s.set_voice("gpt-live-1.2")
+    assert voices[2].settings["live_model"] == "gpt-live-1.2" and voices[2].settings["voice"] == "pearl"
+    s.set_voice("realtime")                                             # pearl is not a realtime voice
+    assert voices[3].engine == "realtime" and voices[3].settings["voice"] == "marin" and not s.duplex
+    assert "pearl is not a realtime voice: marin instead" in capsys.readouterr().out
+    s.set_voice("cedar")
+    assert voices[4].settings["voice"] == "cedar"
+    s.set_voice("cedar")
+    s.set_voice("klingon")
+    assert len(voices) == 5 and "not an engine, a model" in capsys.readouterr().out
+    s.set_voice("unitree")
+    assert not s.live and voices[4].alive is False and "voice unitree" in s.status()
+    s.set_mic(False)
+    s.set_mic(True)
+    assert len(voices) == 5 and not s.live                              # unitree: the mic is rt/audio_msg
+    s.set_mic(False)
+    s.set_voice("gpt-live")
+    assert len(voices) == 5 and "connects at /mic on" in capsys.readouterr().out
+    s.set_mic(True)
+    assert s.duplex and voices[5].settings["voice"] == "marin"
+    from g1.vlm import VOICE_SETTINGS
+    assert VOICE_SETTINGS["voice"] == "marin" and VOICE_SETTINGS["engine"] == "gpt-live"   # model.json untouched
 
 
 def test_a_voice_that_cannot_connect_leaves_the_unitree_engine(capsys):

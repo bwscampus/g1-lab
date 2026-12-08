@@ -15,6 +15,7 @@ call things directly:
     /mode gantry|standing       switch mode (y/N); never changes the FSM (gantry allows 0, 1, 4, 200; standing all but 0, 1)
     /fsm [ID]                   list the FSMs, or switch to one now if the mode allows it
     /mic on|off · /speaker on|off · /camera on|off · /lidar on|off
+    /voice [ENGINE|MODEL|VOICE] the voice: gpt-live | realtime | unitree, a model id, or a voice (this session)
     /memory · /soul             what the robot remembers, who it is (knowledge/)
     /status · /stop · /help · /exit
 
@@ -51,8 +52,9 @@ COMMANDS: dict[str, tuple[str, str]] = {
     "move": ("/move ID|NAME", "play a built-in move now (standing)"),
     "say": ("/say TEXT", "the robot says it"),
     "mode": ("/mode gantry|standing", "switch mode (y/N); never changes the FSM. gantry allows FSM 0, 1, 4, 200; standing all but 0, 1"),
-    "mic": ("/mic on|off", "handle what the robot hears like chat, or ignore it"),
+    "mic": ("/mic on|off", "listen or not: on connects the live voice, off disconnects it (nothing heard; the speaker free)"),
     "speaker": ("/speaker on|off", "say replies out loud, or only here (tasks' say too)"),
+    "voice": ("/voice [ENGINE|MODEL|VOICE]", "which voice: gpt-live | realtime | unitree, a model id or a voice name (this session); none lists them"),
     "camera": ("/camera on|off", "the head camera, live at http://127.0.0.1:<view_port>; tasks use it"),
     "lidar": ("/lidar on|off", "SLAM mapping and its live view; off saves the map"),
     "memory": ("/memory", "what the robot remembers (knowledge/MEMORY.md, the newest)"),
@@ -107,6 +109,9 @@ def parse(line: str) -> Command:
     elif name == "fsm":
         if len(args) > 1 or (args and not args[0].isdigit()):
             raise ParseError(f"usage: {usage} (a number, e.g. /fsm 200; no number lists them)")
+    elif name == "voice":
+        if len(args) > 1:
+            raise ParseError(f"usage: {usage}")
     elif name in CHOICES:
         if len(args) != 1 or args[0].lower() not in CHOICES[name]:
             raise ParseError(f"usage: {usage}")
@@ -281,6 +286,8 @@ def completions(console: Console, text: str) -> list[tuple[str, str]]:
         options = {n: t.instruction for n, t in s.tasks.items() if s.why_not("task", n, fsm=False) is None}
     elif head == "move":
         options = {m["name"]: f"built-in {mid}" for mid, m in s.menu.items() if s.why_not("move", str(mid), fsm=False) is None}
+    elif head == "voice":
+        options = s.voice_choices()
     elif head in CHOICES:
         options = {c: "" for c in CHOICES[head]}
     return [(n, d) for n, d in options.items() if n.lower().startswith(rest.lower())]
@@ -473,26 +480,31 @@ def open_session(mode: str, *, sim: bool, stack, iface: Optional[str] = None, kn
     for note in knowledge.ensure():
         print(note)
     from g1.voice import VOICE_SETTINGS, Voice, available
-    why_not_live = available()
-    voice_factory = backend = None
-    if why_not_live is None and VOICE_SETTINGS["engine"] == "gpt-live":
-        try:                                     # the model that decides for GPT-Live (Sol, on OpenRouter)
-            backend = VLMClient.from_env(model=VOICE_SETTINGS["backend_model"], provider="openrouter")
-            effort = VOICE_SETTINGS["backend_reasoning_effort"]
-            backend.reasoning_effort = None if effort == "default" else effort
-        except Exception as e:
-            why_not_live = f"no backend model ({e})"
-    if why_not_live is None:
-        def voice_factory(instructions, tools, on_event, *, muted, speaker_on):
-            v = Voice(iface, domain, instructions, tools, on_event, muted=muted, speaker_on=speaker_on)
-            v.start()
-            return v
-    elif VOICE_SETTINGS["engine"] != "unitree":
-        print(f"warning: the live voice is off ({why_not_live}): the robot's own speech recognition and TtsMaker")
-    session = Session(mic, audio, moves, model, menu, mode=mode, routines=routines, tasks=tasks,
-                      runner=robot_runner(sim=sim, twin=twin), verbose=verbose, camera_factory=open_camera,
-                      viewer_factory=view, lidar_factory=None if sim else lidar,    # the twin has no lidar
-                      status_probe=status, knowledge=knowledge, voice_factory=voice_factory,
+    backend = None
+    try:                                         # the model that decides for GPT-Live (Sol, on OpenRouter)
+        backend = VLMClient.from_env(model=VOICE_SETTINGS["backend_model"], provider="openrouter")
+        effort = VOICE_SETTINGS["backend_reasoning_effort"]
+        backend.reasoning_effort = None if effort == "default" else effort
+    except Exception as e:
+        backend_missing = f"no backend model ({e})"
+    else:
+        backend_missing = None
+
+    def voice_factory(instructions, tools, on_event, *, muted, speaker_on, settings):
+        why = available(settings) or (backend_missing if settings["engine"] == "gpt-live" else None)
+        if why:
+            raise ConnectionError(why)
+        v = Voice(iface, dds_domain(iface), instructions, tools, on_event, settings=settings, muted=muted,
+                  speaker_on=speaker_on)
+        v.start()
+        return v
+    why_not_live = available() or (backend_missing if VOICE_SETTINGS["engine"] == "gpt-live" else None)
+    if why_not_live is not None and VOICE_SETTINGS["engine"] != "unitree":
+        print(f"warning: the live voice cannot connect ({why_not_live}): the robot's own speech recognition and "
+              "TtsMaker until that is fixed")
+    session = Session(mic, audio, moves, model, menu, mode=a.mode, routines=routine_menu(), tasks=task_menu(),
+                      runner=robot_runner(), verbose=verbose, camera_factory=open_camera, viewer_factory=view,
+                      lidar_factory=lidar, status_probe=status, knowledge=knowledge, voice_factory=voice_factory,
                       voice_engine=VOICE_SETTINGS["engine"], backend=backend)
     moves.confirm = lambda question: True        # the session asks (start, /mode); FSM switches follow its yes
     where = (f"the twin (DDS domain {domain} on {iface}; this computer's speaker and mic)" if sim else "the robot")
@@ -527,7 +539,15 @@ def start_main(argv: list[str]) -> int:
             p.error("UNITREE_IFACE is loopback: for the twin, use g1 start --sim")
     with ExitStack() as stack:
         try:
-            session, banner, twin = open_session(a.mode, sim=a.sim, stack=stack, iface=iface)
+            print(f"g1 start: {a.mode} mode; model {model.model if model else 'none'}; "
+                  f"{len(menu)} built-in moves, {len(session.routines)} routines, {len(session.tasks)} tasks. "
+                  "The mic is off: /mic on" + (f" connects the voice ({session.voice_label()})" if session.wants_live
+                                                else "") + ". /help")
+            moves.confirm = lambda question: True    # the session asks (start, /mode); FSM switches follow its yes
+            if session.start():
+                session.run()
+            else:
+                print("not started")
         except SystemExit as e:
             print(e)
             return 1

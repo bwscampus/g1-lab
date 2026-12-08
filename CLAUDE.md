@@ -70,7 +70,7 @@ g1 start --mode standing|gantry [--sim]   # one interactive session (Claude-Code
                                      # plain text is chat (as if said); the model answers or
                                      # chooses a built-in (5xx/6xx move; standing only; it never walks), a routine or a task
                                      # (model-chosen ones confirmed y/N). /routine /task /move /say call one directly;
-                                     # /skills /mode /fsm /mic /speaker /camera /lidar /memory /soul /status /help /exit. Esc stops what runs, to
+                                     # /skills /mode /fsm /mic /speaker /voice /camera /lidar /memory /soul /status /help /quit. Esc stops what runs, to
                                      # neutral (or the voice talking); Ctrl-C clears the line (stops a running skill); Ctrl-C twice exits. Modes never change
                                      # the FSM, they block FSMs (gantry: only 0 1 4 200; standing: not 0 1); /fsm ID switches; the
                                      # start brings it up 0 -> 1 -> 4 -> 802 standing, -> 200 gantry (y/N); quitting changes no FSM
@@ -284,10 +284,14 @@ root via `pythonpath`. `limits.ROOT` is the repo root (configs/, tasks/, assets/
   meanwhile, and the result goes back (`tell_them`: what the session would have said). It hears the raw mic multicast
   (239.168.123.161:5555, needs voice interaction on in the app) in its own spawned process (`g1/voice/child.py`),
   which also plays its voice (`PlayStream`, paced `voice_play_ahead_s` ahead); someone talking over it stops it.
-  A connection that fails is reopened `voice_restarts_max` times (recent exchanges carried over), then the session
-  is on the unitree engine (rt/audio_msg, the chat model, TtsMaker). While live, rt/audio_msg is never chat.
-  With `--sim` the twin (`g1/twin/audio.py`) plays PlayStream on this computer's speaker and sends its mic as the
-  robot's multicast on loopback, silent while the voice plays (the laptop has no echo cancelling).
+  A connection that fails is reopened `voice_restarts_max` times (recent exchanges carried over; one that lasted
+  `voice_stable_s` does not count), then the session is on the unitree engine (rt/audio_msg, the chat model,
+  TtsMaker). While live, rt/audio_msg is never chat. GPT-Live streams all-zero audio whenever it is quiet: it is
+  dropped, and the player `PlayStop`s `voice_release_s` after each reply, so our stream never holds the speaker
+  while the voice is quiet. **`/mic` is whether it is connected** (on connects, off disconnects: nothing heard or
+  sent, the speaker free; it starts off), `/speaker` whether replies are said or only printed, and `/voice` which
+  engine, model or voice (`gpt-live` | `realtime` | `unitree`, a model id, a voice name: for the session only,
+  reconnecting; `openai_live.VOICES`, `openai_realtime.VOICES`).
 - **Sim is the robot code.** `--sim` runs `RobotEnv` itself over DDS against the twin process; the tests'
   `SimEnv` subclasses `RobotEnv` and only swaps the link (`envs/link.py`). Never give sim its own path for
   something the robot does. Robot code takes every SDK object, sleep and clock read from `self.link`. The

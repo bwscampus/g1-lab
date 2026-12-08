@@ -66,6 +66,37 @@ def test_the_player_paces_a_reply_and_ends_when_it_has_played():
     assert halted == []                               # it ended, nothing stopped
 
 
+def test_the_player_frees_the_speaker_after_a_reply_has_played_out():
+    p, clock, played, halted, events = make_player(release_s=0.5)
+    p.begin()
+    p.feed(tone(0.3))
+    p.end()
+    p.pump()
+    clock.t = 0.31
+    p.pump()
+    assert not p.playing and halted == []            # played out by our count: the robot may still be playing it
+    clock.t = 0.7
+    p.pump()
+    assert halted == []
+    clock.t = 0.81
+    p.pump()
+    p.pump()
+    assert halted == [0.81] and p.counts["released"] == 1      # PlayStop once: the speaker is free (music)
+    p.begin()                                         # a reply that begins before the release: no PlayStop
+    p.feed(tone(0.3))
+    p.end()
+    p.pump()
+    clock.t = 1.2
+    p.pump()
+    p.begin()
+    clock.t = 5.0
+    p.pump()
+    assert halted == [0.81]
+    p.stop()
+    p.pump()
+    assert halted == [0.81, 5.0]                      # a stop is a PlayStop already: no second one after
+
+
 def test_a_stop_cuts_the_reply_and_says_how_much_was_heard():
     p, clock, played, halted, events = make_player()
     p.begin()
@@ -372,6 +403,17 @@ def test_gpt_live_hears_the_mic_as_it_comes_and_says_what_the_backend_sends():
     core.on_parent(("tool_result", "c", "{}", None, True))
     core.on_parent(("update", "rules", []))
     assert len(sent) == n                              # the realtime engine's messages: nothing to do
+
+
+def test_gpt_live_silence_is_never_played_so_the_speaker_stays_free():
+    core, sent, emitted, player, clock = make_duplex()
+    zeros = base64.b64encode(bytes(3200)).decode()    # it streams these whenever it is not talking
+    for _ in range(20):
+        core.on_server({"type": "session.output_audio.delta", "delta": zeros})
+    assert player.calls == [] and player.fed == 0 and core.counts["silent"] == 20
+    quiet = tone(0.1, amp=20)                         # a quiet word edge is still played
+    core.on_server({"type": "session.output_audio.delta", "delta": base64.b64encode(quiet).decode()})
+    assert player.calls == ["begin", "end"] and player.fed == len(quiet)
 
 
 def test_esc_stops_gpt_live_and_drops_what_it_still_says():

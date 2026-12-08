@@ -321,7 +321,12 @@ and you type: **plain text is chat**, exactly as if you had said it.
 
 **The live voice** (`configs/model.json` `voice.engine`, `OPENAI_API_KEY` in `.env`) hears the raw mic and talks
 back through the robot's speaker. Talk over it and it stops; Esc stops it too; `/mic` and `/speaker` reach it; the
-mic is muted while a skill runs. Two engines:
+mic is muted while a skill runs. Our stream holds the speaker only while the voice talks (`PlayStop` frees it
+`voice_release_s` after each reply), so music or a move's sound can play in between. It is connected only while the
+mic is on: `/mic on` connects it, `/mic off` disconnects it (nothing heard or sent to OpenAI). GPT-Live ends a session
+at its duration limit (reason `expired`); a connection that lasted at least `voice_stable_s` is reopened without
+counting towards `voice_restarts_max`. `/voice` lists and switches the engine, its model or its voice for the session.
+Two engines:
 
 * `gpt-live` (the default): GPT-Live, full duplex, holds the conversation and hands everything that needs doing or
   knowing to the **backend**: the session's chat engine below on `voice.backend_model` (Sol, on OpenRouter:
@@ -359,8 +364,9 @@ directly, without the model and without the question:
 | `/mode gantry\|standing` | switch mode: it asks you to confirm it is hanging / standing; refused while the robot is in an FSM the new mode blocks. Never changes the FSM |
 | `/fsm` | every FSM with its name and what it is, which the mode blocks, and `>` where the robot is |
 | `/fsm ID` | `SetFsmId(ID)` now, outside the usual order, and print the FSM the robot reaches (y/N first for 0, 1, 3, 4, 801); refused for an FSM the mode blocks |
-| `/mic on\|off` | handle what the robot hears like chat, or ignore it. Off at the start. A task that hears (`point_at`) hears either way, and while it runs a line you type goes to it as if said ("stop") |
+| `/mic on\|off` | listen or not. With the live voice: on connects it, off disconnects it (nothing heard or sent to OpenAI, the speaker free, e.g. for music; typed lines answered with `TtsMaker`). With the unitree engine: handle what the robot hears like chat, or ignore it. Off at the start. A task that hears (`point_at`) hears either way, and while it runs a line you type goes to it as if said ("stop") |
 | `/speaker on\|off` | say replies out loud (`TtsMaker`), or only print them here; tasks and routines run from the session follow it (their `say` is printed as `robot (speaker off): ...`). On at the start |
+| `/voice [ENGINE\|MODEL\|VOICE]` | which voice, for this session (`configs/model.json` `voice` is the default): an engine (`gpt-live`, `realtime`, `unitree`), a model id (`gpt-live-1.1`, `gpt-realtime-2.1`) or one of the engine's voices (`marin`, `pearl`, ...); a live voice reconnects with it, the conversation carried over. No argument: what is in use and the choices |
 | `/camera on\|off` | the head camera, live at `http://127.0.0.1:8765` (`ssh -L 8765:...` from a laptop); tasks reuse it |
 | `/lidar on\|off` | switches the lidar services on if needed, SLAM mapping and its live 3D view at `:8766`; off (and exit) saves `runs/lidar/<time>/map.pcd` and switches off the services it switched on |
 | `/memory` · `/soul` | what the robot remembers (the newest of `knowledge/MEMORY.md`) · who it is (`knowledge/SOUL.md`) |
