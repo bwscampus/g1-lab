@@ -18,6 +18,8 @@ from g1.core.sounds import Resampler, dbfs
 
 URL = "wss://api.openai.com/v1/realtime?model={model}"
 KEY_VAR = "OPENAI_API_KEY"
+# the realtime models' voices (session.audio.output.voice), marin first (OpenAI's pick for gpt-realtime)
+VOICES = ("marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse")
 MODEL_RATE_HZ = 24000                  # the only PCM rate the realtime API takes and gives
 NOT_ERRORS = {"response_cancel_not_active"}   # a stop with nothing to cancel: not worth a line
 

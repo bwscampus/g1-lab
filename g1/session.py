@@ -3,7 +3,9 @@
 It talks one of two ways (``configs/model.json`` ``voice.engine``). **live** (``g1/voice/``): one realtime
 speech-to-speech model hears the robot's raw mic and talks back itself, deciding fast and short; its tool
 calls (the same menu, without ``say``) come in as events and run here like any choice (``_live_call``), their
-results going back to it. Anything that takes planning it hands to a task. It falls back to **unitree** when
+results going back to it. Anything that takes planning it hands to a task. It is connected while the mic is on
+(``/mic off`` disconnects it: nothing heard or sent, the speaker free); ``/voice`` switches the engine, the model or
+the voice for the session (a new connection). It falls back to **unitree** when
 it cannot connect (or loses the connection too often): for each thing said (``rt/audio_msg``, the robot's
 speech recognition) or typed as chat, the model makes exactly one choice:
 
@@ -397,7 +399,7 @@ class Session:
                  camera_factory: Optional[Callable[[str], Any]] = None, viewer_factory: Optional[Callable] = None,
                  lidar_factory: Optional[Callable[[], Any]] = None, status_probe: Optional[Callable[[], None]] = None, knowledge=None,
                  voice_factory: Optional[Callable[..., Any]] = None, voice_engine: Optional[str] = None,
-                 backend=None) -> None:
+                 voice_settings: Optional[dict] = None, backend=None) -> None:
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}")
         self.mic, self.audio, self.moves, self.model, self.menu = mic, audio, moves, model, menu
@@ -425,13 +427,13 @@ class Session:
         self.counts = {"heard": 0, "typed": 0, "said": 0, "moves": 0, "routines": 0, "tasks": 0,
                        "stopped": 0, "refused": 0, "ignored": 0, "remembered": 0, "looked_up": 0, "looked": 0, "errors": 0}
         self._seq = mic.seq if mic is not None else 0
-        # the live voice (g1/voice/): voice_factory(instructions, tools, on_event, muted=, speaker_on=) -> a started
-        # Voice, or raises; None: the unitree engine only
+        # the live voice (g1/voice/): voice_factory(instructions, tools, on_event, muted=, speaker_on=, settings=) -> a
+        # started Voice, or raises (why); None: the unitree engine only
         self.voice_factory = voice_factory
-        if voice_engine is None:
-            from g1.vlm import VOICE_SETTINGS
-            voice_engine = VOICE_SETTINGS["engine"]
-        self.voice_engine = voice_engine            # gpt-live | realtime (unitree: no voice_factory)
+        from g1.vlm import VOICE_SETTINGS
+        self.voice_settings = dict(voice_settings or VOICE_SETTINGS)   # model.json's voice; /voice changes this copy
+        if voice_engine is not None:
+            self.voice_settings["engine"] = voice_engine
         self.backend = backend                      # gpt-live: the model that decides for the voice (Sol)
         self._delegation: Optional[str] = None      # gpt-live: the delegation being answered now
         self._heard_buf = ""                        # gpt-live: what was heard since the last exchange went in the history
@@ -439,6 +441,7 @@ class Session:
         self._said_from: Optional[int] = None       # ... from when (ms on GPT-Live's audio clock)
         self.voice = None
         self._voice_restarts = 0
+        self._voice_since = 0.0                     # when the live voice last connected
         self._voice_failures = 0                    # the speaker's failed calls (PlayStream), for the warning
         self._capture: Optional[list] = None        # a live tool call runs: what it would say goes back to the model
         self._live_user = ""                        # the last thing the live voice heard (for the history and log)
@@ -528,8 +531,10 @@ class Session:
         parts = [self.mode]
         if self.fsm is not None:
             parts.append(f"FSM {self.fsm}" + ("" if fsm_allowed(self.mode, self.fsm) else f" (blocked in {self.mode})"))
-        parts.append(f"voice {self.voice_engine}" + (" (speaking)" if getattr(self.voice, "speaking", False) else "")
-                     if self.live else "voice unitree")
+        if self.live:
+            parts.append(f"voice {self.voice_label()}" + (" (speaking)" if getattr(self.voice, "speaking", False) else ""))
+        else:
+            parts.append(f"voice {self.voice_label()}" if self.wants_live and not self.mic_on else "voice unitree")
         parts.append(f"mic {'on' if self.mic_on else 'off'}")
         parts.append(f"speaker {'on' if self.speaker_on else 'off'}")
         parts.append(f"camera {self.viewer.url if self.viewer is not None else 'off'}")
@@ -836,6 +841,23 @@ class Session:
         return self.voice is not None and getattr(self.voice, "alive", True)
 
     @property
+    def voice_engine(self) -> str:
+        """gpt-live | realtime | unitree (``/voice`` switches it)."""
+        return self.voice_settings["engine"]
+
+    @property
+    def wants_live(self) -> bool:
+        """A live engine is chosen and can be built here (else: the unitree engine)."""
+        return self.voice_factory is not None and self.voice_engine != "unitree"
+
+    def voice_label(self) -> str:
+        """The engine, its model and voice: ``gpt-live-1.1/marin``, ``gpt-realtime-2.1/marin`` or ``unitree``."""
+        v = self.voice_settings
+        if v["engine"] == "unitree":
+            return "unitree"
+        return f"{v['live_model'] if v['engine'] == 'gpt-live' else v['realtime_model']}/{v['voice']}"
+
+    @property
     def duplex(self) -> bool:
         """The live voice is GPT-Live (it delegates; the session's chat engine decides on the backend model)."""
         return self.live and self.voice_engine == "gpt-live"
@@ -844,21 +866,24 @@ class Session:
         return live_tools(self.model_tools(look_up=True, see=True))
 
     def start_voice(self) -> bool:
-        """Connect the live voice (``voice_factory``); on failure say why and stay on the unitree engine."""
-        if self.voice_factory is None:
+        """Connect the live voice (``voice_factory``, ``voice_settings``); on failure say why and stay on the unitree
+        engine."""
+        if not self.wants_live:
             return False
         self._refresh_fsm()
         prompt = (duplex_prompt if self.voice_engine == "gpt-live" else live_prompt)(self.knowledge, self.history)
         try:
-            self.voice = self.voice_factory(prompt, self.live_tools(),
-                                            self._voice_event, muted=not self.mic_on, speaker_on=self.speaker_on)
+            self.voice = self.voice_factory(prompt, self.live_tools(), self._voice_event, muted=not self.mic_on,
+                                            speaker_on=self.speaker_on, settings=dict(self.voice_settings))
         except Exception as e:
             self.voice = None
             print(f"voice: not live ({e}); the robot's own speech recognition and TtsMaker instead")
             return False
+        self._voice_since = self.now()
         model, voice = getattr(self.voice, "model", ""), (getattr(self.voice, "settings", None) or {}).get("voice", "")
         backend = f", deciding: {getattr(self.backend, 'model', '?')}" if self.voice_engine == "gpt-live" and self.backend is not None else ""
-        print(f"voice: live ({self.voice_engine}: {model or '?'}, voice {voice or '?'}{backend}); Esc stops it talking")
+        print(f"voice: live ({self.voice_engine}: {model or '?'}, voice {voice or '?'}{backend}); Esc stops it talking, "
+              "/mic off disconnects it")
         return True
 
     def refresh_voice(self) -> None:
@@ -879,6 +904,8 @@ class Session:
 
     def _on_voice(self, data: tuple) -> None:
         kind = data[0] if data else ""
+        if self.voice is None and kind in ("tool_call", "delegation"):
+            return                                   # queued before the voice closed (/voice off, a lost connection)
         if kind == "user_said":
             self.counts["heard"] += 1
             self._live_user, self._live_used = data[1], False
@@ -993,12 +1020,14 @@ class Session:
             old.close()
         except Exception:
             pass
-        print(f"voice: connection lost ({why})")
-        if self._voice_restarts < int(limits.get("voice_restarts_max")):
-            self._voice_restarts += 1
+        lived = self.now() - self._voice_since
+        print(f"voice: connection lost after {lived:.0f} s ({why})")
+        stable = lived >= limits.get("voice_stable_s")  # the model ends idle or long sessions: not a failure
+        if stable or self._voice_restarts < int(limits.get("voice_restarts_max")):
+            self._voice_restarts = 0 if stable else self._voice_restarts + 1
             if self.start_voice():
                 return
-        print("voice: the robot's own speech recognition and TtsMaker from now on (the mic is "
+        print("voice: the robot's own speech recognition and TtsMaker until /mic on tries again (the mic is "
               f"{'on' if self.mic_on else 'off'})")
 
     def _live_call(self, call_id: str, name: str, arguments: str) -> None:
@@ -1328,16 +1357,90 @@ class Session:
         self._remember(f"/mode {mode}", f"[now in {mode} mode]")
 
     def set_mic(self, on: bool) -> None:
-        if self.mic is None and not self.live:
+        """``/mic on|off``: whether anything is heard. With a live engine, on connects the voice (or tries again
+        after a fallback) and off disconnects it: nothing heard or sent, the speaker free (music); typed lines are
+        then answered with TtsMaker. With the unitree engine, rt/audio_msg is chat or ignored."""
+        if self.mic is None and not self.wants_live:
             print("no microphone: the robot's speech recognition did not subscribe")
             return
         self.mic_on = on
-        if self.mic is not None and not on:
+        if self.mic is not None:
             self._seq = self.mic.seq                # nothing said so far is answered
-        if self.live:
-            self.voice.mute(not on)
+        if not on and self.voice is not None:
+            self._flush_talk()
+            voice, self.voice = self.voice, None
+            voice.close()
+            print("mic off: the live voice is disconnected (nothing heard or sent; the speaker is free); "
+                  "typed lines are answered with TtsMaker")
+            return
+        if on and self.wants_live and not self.live:
+            self._voice_restarts = 0
+            print("mic on: connecting the live voice ...")
+            if self.start_voice():
+                return
         print(f"mic {'on: what the robot hears is handled like chat' if on else 'off: speech is ignored'}"
               + (" (the live voice)" if self.live else ""))
+
+    def voice_choices(self) -> dict[str, str]:
+        """What ``/voice`` takes: the engines, the configured models, and the voices of the chosen engine."""
+        from g1.voice.openai_live import VOICES as LIVE_VOICES
+        from g1.voice.openai_realtime import VOICES as REALTIME_VOICES
+        v = self.voice_settings
+        out = {"gpt-live": f"GPT-Live talks, {v['backend_model']} decides", "realtime": "one realtime model hears, "
+               "decides and talks", "unitree": "the robot's own speech recognition and TtsMaker"}
+        out[v["live_model"]] = "the GPT-Live model"
+        out[v["realtime_model"]] = "the realtime model"
+        engine = v["engine"] if v["engine"] != "unitree" else "gpt-live"
+        for name in (LIVE_VOICES if engine == "gpt-live" else REALTIME_VOICES):
+            out.setdefault(name, f"a {engine} voice")
+        return out
+
+    def set_voice(self, what: str = "") -> None:
+        """``/voice [ENGINE|MODEL|VOICE]``: none lists them; an engine (gpt-live, realtime, unitree), a model id
+        (gpt-live-*, gpt-realtime-*) or a voice of the engine (marin, ...). For this session only (configs/model.json
+        is the default); a live voice reconnects with it (the conversation carried over)."""
+        from g1.voice.openai_live import VOICES as LIVE_VOICES
+        from g1.voice.openai_realtime import VOICES as REALTIME_VOICES
+        v = dict(self.voice_settings)
+        what = what.strip()
+        if not what:
+            print(f"voice: {self.voice_label()} ({v['engine']}" + (", live" if self.live else
+                  ", not connected: /mic on" if self.wants_live else "") + ")")
+            print("  /voice ENGINE|MODEL|VOICE: " + ", ".join(self.voice_choices()))
+            return
+        if what in ("gpt-live", "realtime", "unitree"):
+            v["engine"] = what
+        elif what.startswith("gpt-live"):
+            v["engine"], v["live_model"] = "gpt-live", what
+        elif what.startswith("gpt-realtime"):
+            v["engine"], v["realtime_model"] = "realtime", what
+        elif what.lower() in (LIVE_VOICES if v["engine"] != "realtime" else REALTIME_VOICES):
+            v["voice"] = what.lower()
+        else:
+            print(f"voice: {what!r} is not an engine, a model (gpt-live-..., gpt-realtime-...) or a "
+                  f"{v['engine'] if v['engine'] != 'unitree' else 'gpt-live'} voice; /voice lists them")
+            return
+        if v["engine"] != "unitree" and self.voice_factory is None:
+            print("voice: no live voice here (the keys, websockets: see the start's warning); still unitree")
+            return
+        known = LIVE_VOICES if v["engine"] == "gpt-live" else REALTIME_VOICES
+        if v["engine"] != "unitree" and v["voice"] not in known:
+            print(f"voice: {v['voice']} is not a {v['engine']} voice: {known[0]} instead")
+            v["voice"] = known[0]
+        if v == self.voice_settings:
+            print(f"voice: already {self.voice_label()}")
+            return
+        self.voice_settings = v
+        if self.voice is not None:
+            self._flush_talk()
+            voice, self.voice = self.voice, None
+            voice.close()
+        print(f"voice: {self.voice_label()} for this session (configs/model.json keeps the default)")
+        if self.wants_live and self.mic_on:
+            self._voice_restarts = 0
+            self.start_voice()
+        elif self.wants_live:
+            print("voice: it connects at /mic on")
 
     def set_speaker(self, on: bool) -> None:
         self.speaker_on = on
@@ -1428,6 +1531,8 @@ class Session:
             self.set_mode(a[0] if a else "")
         elif n == "fsm":
             self.set_fsm(int(a[0]))
+        elif n == "voice":
+            self.set_voice(a[0] if a else "")
         elif n in ("mic", "speaker", "camera", "lidar"):
             getattr(self, f"set_{n}")(bool(a) and a[0] == "on")
         elif n == "status":
@@ -1442,7 +1547,7 @@ class Session:
         """Events and speech, one at a time, until quit. A stop (Esc, Ctrl-C) with nothing running is
         a no-op; quitting ends any running skill first (through SIGINT) and then the session."""
         self._refresh_fsm()
-        if self.voice is None:
+        if self.voice is None and self.mic_on:      # the mic starts off: /mic on connects it
             self.start_voice()
         try:
             while not self.quit.is_set():

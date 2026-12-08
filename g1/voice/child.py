@@ -82,15 +82,19 @@ class Player:
     """Our voice on the robot's speaker. PCM pieces in (``feed``, 16 kHz s16le), ``PlayStream`` calls out in
     pieces of ``chunk_s``, paced so at most ``ahead_s`` is queued on the robot beyond what has played (a stop
     is quick). One ``stream_id`` per reply (``begin``). ``pump`` sends what is due; the player's thread
-    calls it every ``voice_poll_s``. ``play(stream_id, pcm) -> code`` and ``halt() -> code`` are the speaker."""
+    calls it every ``voice_poll_s``. ``play(stream_id, pcm) -> code`` and ``halt() -> code`` are the speaker.
+    A reply that has played out is followed by ``PlayStop`` ``release_s`` later (unless another began), so the
+    speaker is free for anything else (music, a move's sound) whenever our voice is quiet."""
 
     def __init__(self, play: Callable[[str, bytes], int], halt: Callable[[], int], *,
                  clock: Callable[[], float] = time.monotonic, emit: Callable[[tuple], None] = lambda m: None,
                  chunk_s: float = limits.get("voice_play_chunk_s"), ahead_s: float = limits.get("voice_play_ahead_s"),
-                 echo_s: float = limits.get("mic_echo_guard_s")) -> None:
+                 echo_s: float = limits.get("mic_echo_guard_s"),
+                 release_s: float = limits.get("voice_release_s")) -> None:
         self.play, self.halt, self.clock, self.emit = play, halt, clock, emit
         self.chunk = int(chunk_s * SPEAKER_RATE_HZ) * SPEAKER_SAMPLE_BYTES
-        self.ahead_s, self.echo_s = ahead_s, echo_s
+        self.ahead_s, self.echo_s, self.release_s = ahead_s, echo_s, release_s
+        self._release_at: Optional[float] = None    # when to PlayStop after a reply played out
         self._lock = threading.Lock()
         self._buf = bytearray()
         self._stream = ""
@@ -100,7 +104,7 @@ class Player:
         self._quiet_at = -1e9                        # when our voice last stopped coming out
         self._playing = False
         self._n = 0
-        self.counts = {"replies": 0, "pieces": 0, "failed": 0, "stopped": 0}
+        self.counts = {"replies": 0, "pieces": 0, "failed": 0, "stopped": 0, "released": 0}
 
     @property
     def playing(self) -> bool:
@@ -119,6 +123,7 @@ class Player:
             self._stream = f"{int(time.time() * 1000)}-{self._n}"
             self._buf.clear()
             self._ended, self._t0, self._sent_s = False, None, 0.0
+            self._release_at = None
             started = not self._playing
             self._playing = True
             self.counts["replies"] += 1
@@ -151,6 +156,7 @@ class Player:
             played = self._played_ms()
             self._buf.clear()
             self._playing, self._ended = False, True
+            self._release_at = None
             if was:
                 self._quiet_at = self.clock()
                 self.counts["stopped"] += 1
@@ -160,11 +166,16 @@ class Player:
         return played
 
     def pump(self) -> None:
-        """Send the next piece when it is due; end the reply when all of it has played."""
-        piece, stream, finished = None, "", False
+        """Send the next piece when it is due; end the reply when all of it has played; free the speaker
+        ``release_s`` after that."""
+        piece, stream, finished, release = None, "", False, False
         with self._lock:
             if not self._playing:
-                return
+                if self._release_at is not None and self.clock() >= self._release_at:
+                    self._release_at, release = None, True
+                    self.counts["released"] += 1
+                else:
+                    return
             now = self.clock()
             queued = self._sent_s - (now - self._t0 if self._t0 is not None else 0.0)
             full = len(self._buf) >= self.chunk
@@ -177,6 +188,10 @@ class Player:
                 stream = self._stream
             elif self._ended and not self._buf and (self._t0 is None or now - self._t0 >= self._sent_s):
                 self._playing, self._quiet_at, finished = False, now, True
+                self._release_at = now + self.release_s if self._t0 is not None else None
+        if release:
+            self.halt()
+            return
         if piece is not None:
             self.counts["pieces"] += 1
             if self.play(stream, piece) != 0:

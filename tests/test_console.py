@@ -23,6 +23,8 @@ from g1.session import Command, RoutineInfo, Session, TaskInfo
     ("/mode Gantry", "mode", ["gantry"], ""),
     ("/fsm 200", "fsm", ["200"], ""), ("/fsm", "fsm", [], ""),
     ("/mic off", "mic", ["off"], ""),
+    ("/voice pearl", "voice", ["pearl"], ""),
+    ("/voice", "voice", [], ""),
     ("/camera on", "camera", ["on"], ""),
     ("/lidar on", "lidar", ["on"], ""),
     ("/skills", "skills", [], ""), ("/status", "status", [], ""), ("/stop", "stop", [], ""),
