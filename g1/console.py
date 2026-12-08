@@ -1,6 +1,8 @@
 """``g1 start``: the robot in one interactive session, in a Claude-Code-style terminal.
 
-    g1 start --mode standing|gantry          the robot only (UNITREE_IFACE)
+    g1 start --mode standing|gantry          the robot (UNITREE_IFACE)
+    g1 start --mode standing|gantry --sim    the twin instead: the same session over DDS against the
+                                             MuJoCo twin, this computer's speaker and mic for the live voice
 
 The robot listens (its speech recognition) and you type. Plain text is chat, as if you had said it:
 the model chooses (an answer, a built-in, a routine or a task; ``g1/session.py``). ``/`` commands
@@ -377,33 +379,63 @@ def quit_on_signals(console: Console) -> None:
             signal.signal(sig, lambda signum, frame: console.request_quit(signal.Signals(signum).name))
 
 
-def start_main(argv: list[str]) -> int:
+def session_scene(names) -> dict:
+    """The twin's room for ``g1 start --sim``: the scene of the session's tasks (``names``), every object
+    they place (by name; where the first task puts it, if two disagree) and the first one's start. No
+    success and no voices: each run brings its own (the twin's Begin)."""
+    from g1.agent.task import find, load_task
+    from g1.envs.scene import parse_object
+    scene, objects, start, placed = "none", [], None, {}
+    for name in names:
+        t = load_task(find(name))
+        if t["scene"] == "room":
+            scene = "room"
+        for spec in t["objects"]:
+            obj = parse_object(spec)
+            if obj[0] not in placed:
+                placed[obj[0]] = (obj, name)
+                objects.append(spec)
+            elif placed[obj[0]][0] != obj:
+                print(f"warning: task {name} puts the {obj[0]} elsewhere than {placed[obj[0]][1]}; the twin uses "
+                      f"{placed[obj[0]][1]}'s")
+        if t.get("start"):
+            if start is None:
+                start = (list(t["start"]), name)
+            elif list(t["start"]) != start[0]:
+                print(f"warning: task {name} starts elsewhere than {start[1]}; the twin starts at {start[1]}'s")
+    return {"scene": scene, "objects": objects, "start": start[0] if start else None}
+
+
+def open_session(mode: str, *, sim: bool, stack, iface: Optional[str] = None, knowledge=None):
+    """Everything g1 start connects, entered on ``stack``: the twin first with ``sim`` (one for the whole
+    session, in its window; every client, the camera, /status, the voice and each run on its iface and
+    domain), else the robot on ``iface``. Returns ``(session, banner, twin)``."""
     from types import SimpleNamespace
 
-    from g1.envs.link import dds_domain, is_loopback
+    from g1.envs.link import dds_domain
     from g1.envs.moves import connect
     from g1.microphone import subscribe
     from g1.session import Session, robot_runner, routine_menu, talk_menu, task_menu
-    from g1.vlm import VLMClient, load_dotenv
-    load_dotenv()
-    p = argparse.ArgumentParser(prog="g1 start", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--mode", choices=MODES, required=True,
-                   help="standing: on its own feet, we command the legs (built-in moves); FSM 0 and 1 blocked. "
-                        "gantry: hanging, the legs never commanded; only FSM 0, 1, 4, 200. Bring-up (y/N): standing "
-                        "0 -> 1 -> 4 -> 802, gantry 0 -> 1 -> 4 -> 200; /fsm ID switches the FSM, /mode the mode; neither mode changes the FSM")
-    a = p.parse_args(argv)
-    iface = os.environ.get("UNITREE_IFACE")
-    if not iface:
-        p.error("set UNITREE_IFACE=<iface or IP> in .env")
-    if is_loopback(iface):
-        p.error("g1 start is the robot's: its speech recognition, voice and built-ins (the twin has none yet)")
+    from g1.vlm import VLMClient
     verbose = os.environ.get("G1_VERBOSE", "") not in ("", "0")
+    routines, tasks = routine_menu(), task_menu()
+    twin = None
+    if sim:
+        from g1.twin.main import TwinProcess
+        from g1.twin.onboard import FSM_LOCKED_STAND
+        window = os.environ.get("G1_TWIN_HEADLESS", "") in ("", "0")     # headless: tests only
+        twin = stack.enter_context(TwinProcess(
+            session_scene(tasks), mode=mode, viewer=window, camera=True, laptop_audio=True,
+            fsm=None if mode == "gantry" else FSM_LOCKED_STAND))         # gantry: limp on the rope (1)
+        iface, domain = twin.iface, twin.domain
+    else:
+        domain = dds_domain(iface)
     try:
         model = VLMClient.from_env()
     except Exception as e:
         print(f"warning: no model ({e}): chat is off; call skills directly")
         model = None
-    moves, link = connect(iface, verbose)
+    moves, link = connect(iface, verbose, domain=domain)
     audio = link.audio()
     audio.SetTimeout(limits.get("rpc_timeout_s"))
     audio.Init()
@@ -415,7 +447,7 @@ def start_main(argv: list[str]) -> int:
     def open_camera(mode: str):
         from g1.cli import run_settings
         from g1.envs.robot import RobotEnv
-        return RobotEnv._open_camera(SimpleNamespace(args=run_settings(sim=False, mode=mode)))
+        return RobotEnv._open_camera(SimpleNamespace(args=run_settings(sim=sim, mode=mode, iface=iface, domain=domain)))
 
     def view(camera):
         from g1.camera import Viewer
@@ -429,14 +461,15 @@ def start_main(argv: list[str]) -> int:
 
     def lidar():
         from g1.lidar import LidarSession
-        return LidarSession(link, iface, dds_domain(iface), print_lines=False, verbose=verbose)
+        return LidarSession(link, iface, domain, print_lines=False, verbose=verbose)
 
     def status():
-        from g1.envs.robot import status_main
-        status_main([])
+        from g1.envs.robot import status_report
+        status_report(iface, domain)
 
-    from g1.knowledge import Knowledge
-    knowledge = Knowledge()
+    if knowledge is None:
+        from g1.knowledge import Knowledge
+        knowledge = Knowledge()
     for note in knowledge.ensure():
         print(note)
     from g1.voice import VOICE_SETTINGS, Voice, available
@@ -451,33 +484,75 @@ def start_main(argv: list[str]) -> int:
             why_not_live = f"no backend model ({e})"
     if why_not_live is None:
         def voice_factory(instructions, tools, on_event, *, muted, speaker_on):
-            v = Voice(iface, dds_domain(iface), instructions, tools, on_event, muted=muted, speaker_on=speaker_on)
+            v = Voice(iface, domain, instructions, tools, on_event, muted=muted, speaker_on=speaker_on)
             v.start()
             return v
     elif VOICE_SETTINGS["engine"] != "unitree":
         print(f"warning: the live voice is off ({why_not_live}): the robot's own speech recognition and TtsMaker")
-    session = Session(mic, audio, moves, model, menu, mode=a.mode, routines=routine_menu(), tasks=task_menu(),
-                      runner=robot_runner(), verbose=verbose, camera_factory=open_camera, viewer_factory=view,
-                      lidar_factory=lidar, status_probe=status, knowledge=knowledge, voice_factory=voice_factory,
+    session = Session(mic, audio, moves, model, menu, mode=mode, routines=routines, tasks=tasks,
+                      runner=robot_runner(sim=sim, twin=twin), verbose=verbose, camera_factory=open_camera,
+                      viewer_factory=view, lidar_factory=None if sim else lidar,    # the twin has no lidar
+                      status_probe=status, knowledge=knowledge, voice_factory=voice_factory,
                       voice_engine=VOICE_SETTINGS["engine"], backend=backend)
-    console = Console(session)
-    quit_on_signals(console)
-    from prompt_toolkit.patch_stdout import patch_stdout
-    with patch_stdout(raw=True):
-        console.start()
+    moves.confirm = lambda question: True        # the session asks (start, /mode); FSM switches follow its yes
+    where = (f"the twin (DDS domain {domain} on {iface}; this computer's speaker and mic)" if sim else "the robot")
+    banner = (f"g1 start: {mode} mode on {where}; model {model.model if model else 'none'}; "
+              f"{len(menu)} built-in moves, {len(session.routines)} routines, {len(session.tasks)} tasks. "
+              "The mic is off: /mic on. /help")
+    return session, banner, twin
+
+
+def start_main(argv: list[str]) -> int:
+    from contextlib import ExitStack
+
+    from g1.envs.link import is_loopback
+    from g1.vlm import load_dotenv
+    load_dotenv()
+    p = argparse.ArgumentParser(prog="g1 start", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--mode", choices=MODES, required=True,
+                   help="standing: on its own feet, we command the legs (built-in moves); FSM 0 and 1 blocked. "
+                        "gantry: hanging, the legs never commanded; only FSM 0, 1, 4, 200. Bring-up (y/N): standing "
+                        "0 -> 1 -> 4 -> 802, gantry 0 -> 1 -> 4 -> 200; /fsm ID switches the FSM, /mode the mode; neither mode changes the FSM")
+    p.add_argument("--sim", action="store_true",
+                   help="the twin instead of the robot: the same session code over DDS against the MuJoCo twin "
+                        "(its window), this computer's speaker and mic for the live voice; the models are the real "
+                        "ones. If it works here and not on the robot, look at the link (g1 status)")
+    a = p.parse_args(argv)
+    iface = None
+    if not a.sim:
+        iface = os.environ.get("UNITREE_IFACE")
+        if not iface:
+            p.error("set UNITREE_IFACE=<iface or IP> in .env (or --sim for the twin)")
+        if is_loopback(iface):
+            p.error("UNITREE_IFACE is loopback: for the twin, use g1 start --sim")
+    with ExitStack() as stack:
         try:
-            print(f"g1 start: {a.mode} mode; model {model.model if model else 'none'}; "
-                  f"{len(menu)} built-in moves, {len(session.routines)} routines, {len(session.tasks)} tasks. "
-                  "The mic is off: /mic on. /help")
-            moves.confirm = lambda question: True    # the session asks (start, /mode); FSM switches follow its yes
-            if session.start():
-                session.run()
-            else:
-                print("not started")
+            session, banner, twin = open_session(a.mode, sim=a.sim, stack=stack, iface=iface)
         except SystemExit as e:
             print(e)
             return 1
-        finally:
-            session.quit.set()
-            console.close()
+        console = Console(session)
+        quit_on_signals(console)
+        if twin is not None:
+            def watch_twin():                    # its window closed (or it died): the session ends
+                while twin.alive and not session.quit.is_set():
+                    time.sleep(limits.get("fsm_poll_s"))
+                if not session.quit.is_set():
+                    console.request_quit("the twin stopped")
+            threading.Thread(target=watch_twin, name="g1-twin-watch", daemon=True).start()
+        from prompt_toolkit.patch_stdout import patch_stdout
+        with patch_stdout(raw=True):
+            console.start()
+            try:
+                print(banner)
+                if session.start():
+                    session.run()
+                else:
+                    print("not started")
+            except SystemExit as e:
+                print(e)
+                return 1
+            finally:
+                session.quit.set()
+                console.close()
     return 0

@@ -920,3 +920,15 @@ def test_a_delegation_with_nothing_heard_asks_again():
     s.handle(Command("voice", data=("delegation", "del_6")))
     assert v.sent[-1] == ("commentary", "del_6", "Sorry, I did not catch that. Could you say it again?")
     assert s.backend.asked == []
+
+
+def test_the_sim_runner_runs_on_the_sessions_twin(monkeypatch):
+    """g1 start --sim: each routine and task is a --sim run on the twin the session started."""
+    import g1.cli
+    seen = []
+    monkeypatch.setattr(g1.cli, "run_once", lambda spec, **kw: (seen.append((spec["name"], kw)), (0, None))[1])
+    twin = object()
+    session_module.robot_runner(sim=True, twin=twin)("routine", "tpose", "gantry", {"speaker": True})
+    session_module.robot_runner()("routine", "tpose", "standing", {})
+    assert seen[0] == ("tpose", {"sim": True, "mode": "gantry", "ask": False, "settings": {"speaker": True}, "twin": twin})
+    assert seen[1][1]["sim"] is False and seen[1][1]["twin"] is None

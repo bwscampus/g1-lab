@@ -362,7 +362,8 @@ COMMANDS = {
     "moves": "the robot's stored moves (Unitree's dances, gestures, arm actions): list | check | play, "
              "and FSM switches in their order: fsm damp|stand|main|walk|sit|up",
     "start": "the robot in one interactive session: it listens, you type (plain text is chat; /help), it answers or "
-             "runs a built-in, routine or task; /mode, /mic, /camera, /lidar; Esc stops, Ctrl-C twice exits",
+             "runs a built-in, routine or task; /mode, /mic, /camera, /lidar; Esc stops, Ctrl-C twice exits; "
+             "--sim: the same session on the twin",
     "twin": "fetch the twin's model, walker and room assets (fetch | status)",
     "trace": "compare two runs of a task, e.g. the twin's and the robot's (compare | show)",
     "limits": "print every limit and default in configs/limits.json as one table (or one source: g1 limits guess), "
