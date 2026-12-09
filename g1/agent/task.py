@@ -135,8 +135,11 @@ def find(name_or_dir: str | Path) -> Path:
         return p
     if (ROOT / "tasks" / p / "task.json").is_file():
         return ROOT / "tasks" / p
-    known = sorted(d.name for d in (ROOT / "tasks").iterdir() if (d / "task.json").is_file())
-    raise ValueError(f"no task {str(name_or_dir)!r}; tasks: {', '.join(known)}")
+    raise ValueError(f"no task {str(name_or_dir)!r}; tasks: {', '.join(task_names())}")
+
+
+def task_names() -> list[str]:
+    return sorted(d.name for d in (ROOT / "tasks").iterdir() if (d / "task.json").is_file())
 
 
 def load_task(directory: Path | str, fill: Optional[dict] = None) -> dict:

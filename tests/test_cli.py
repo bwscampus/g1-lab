@@ -199,6 +199,27 @@ def test_the_robot_needs_a_mode_and_view_is_the_robots_camera(capsys):
     assert "tasks: " in capsys.readouterr().err
 
 
+def test_g1_run_refuses_a_task_with_the_way_to_run_it(tmp_path, capsys):
+    from g1.core import limits
+    from g1.session import task_menu
+    folder = tmp_path / "t"
+    folder.mkdir()
+    (folder / "task.json").write_text(json.dumps({"instruction": "wave", "modes": ["standing"]}))
+    offered = sorted(task_menu())[0]
+    kept_out = next(n for n in sorted(p.name for p in (limits.ROOT / "tasks").iterdir()) if n not in task_menu()
+                    and (limits.ROOT / "tasks" / n / "task.json").is_file())
+    for name, session in ((offered, True), (kept_out, False), (str(folder), False)):
+        for flags in ((), ("--sim",), ("--mode", "standing")):
+            with pytest.raises(SystemExit) as refused:
+                main(["run", name, *flags])                           # before anything touches the network
+            err = capsys.readouterr().err
+            assert refused.value.code == 2 and "is a task" in err
+            if session:
+                assert "g1 start's /task" in err and f"/task {offered}" in err
+            else:
+                assert "/task" not in err and "bench suite on the twin" in err
+
+
 def test_a_routine_runs_records_and_traces(tmp_path, capsys):
     from g1.cli import run_task
     task = routine_spec(tmp_path)

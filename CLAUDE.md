@@ -32,6 +32,7 @@ Run it with `--sim` before the robot for anything new.
 - The robot's menu is built-ins, routines and tasks; talk chooses among them and never authors one.
 - Retired, do not reintroduce: *skill*, *policy* (until a trained closed-loop controller exists),
   *primitive*, *goal*, a catalog file, a tool that servos on vision, a per-tool timeout.
+- **policy** returns once g1-training produces a trained one: `g1 run` will load it (today `g1 run` plays routines).
 
 ## Commands
 
