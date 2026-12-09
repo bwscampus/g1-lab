@@ -1,18 +1,5 @@
 """``g1``: the robot, a session at a time or a run at a time.
 
-    g1 start --mode standing|gantry        # the robot in one interactive session: it listens, you type
-                                           # (plain text is chat; /help); it answers or runs a built-in,
-                                           # routine or task. Esc stops it; Ctrl-C twice exits
-    g1 run NAME --mode standing|gantry     # one task (or routine) on the robot; --view: its camera in a browser
-    g1 run NAME --sim [--mode gantry]      # the twin, in the MuJoCo window: the same robot code, over DDS
-    g1 bench SUITE                         # a suite of tasks on the twin, headless, repeated, one table
-    g1 status                              # is the robot reachable, and what state is it in
-    g1 moves ...                           # Unitree's built-ins: list, check, play; FSM switches; short walks
-    g1 lidar                               # the head lidar through SLAM: a live 3D view, the map saved
-    g1 twin fetch | status                 # the twin's model, walker and room assets
-    g1 trace compare RUN_A RUN_B | show RUN   # how far the twin is from the robot on the same task or routine
-    g1 limits [SOURCE]                     # every number and default, from configs/limits.json (+ the model)
-
 NAME is a task under tasks/ (an ``instruction`` the vision model works through) or a routine under
 routines/ (a fixed motion, no model). ``--mode standing`` lets the base walk; ``gantry`` never does.
 Every other number and default is in configs/limits.json (``g1 limits``), configs/model.json (which
@@ -22,9 +9,11 @@ model, how it is asked) or the task's task.json; .env holds only what is private
 from __future__ import annotations
 
 import argparse
+import importlib
 import os
 import shutil
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
@@ -354,67 +343,77 @@ def run_main(argv: list[str]) -> int:
 # g1
 # --------------------------------------------------------------------------
 
+@dataclass(frozen=True)
+class Command:
+    """One ``g1`` command: its usage lines, one line of help, and its entry point (``module:function``,
+    imported only when the command runs, so ``g1 --help`` loads none of them)."""
+    usage: tuple[str, ...]
+    help: str
+    entry: str
+
+    def __call__(self, argv: list[str]) -> int:
+        module, function = self.entry.split(":")
+        return getattr(importlib.import_module(module), function)(argv)
+
+
 COMMANDS = {
-    "run": "run a task on the robot, or on the twin with --sim",
-    "bench": "run a suite of tasks on the twin, headless, repeated, scored by the twin; one table (suites/)",
-    "status": "is the robot reachable and what state is it in (read-only)",
-    "lidar": "the head lidar through Unitree's SLAM: a live 3D view until Ctrl-C, the map saved (robot only)",
-    "moves": "the robot's stored moves (Unitree's dances, gestures, arm actions): list | check | play, "
-             "and FSM switches in their order: fsm damp|stand|main|walk|sit|up",
-    "start": "the robot in one interactive session: it listens, you type (plain text is chat; /help), it answers or "
-             "runs a built-in, routine or task; /mode, /mic, /camera, /lidar; Esc stops, Ctrl-C twice exits; "
-             "--sim: the same session on the twin",
-    "twin": "fetch the twin's model, walker and room assets (fetch | status)",
-    "trace": "compare two runs of a task, e.g. the twin's and the robot's (compare | show)",
-    "limits": "print every limit and default in configs/limits.json as one table (or one source: g1 limits guess), "
-              "and the model configs/model.json selects",
+    "start": Command(("g1 start --mode standing|gantry [--sim]",),
+                     "the robot in one interactive session: it listens, you type (plain text is chat; /help), it "
+                     "answers or runs a built-in, routine or task; Esc stops, Ctrl-C twice exits; --sim: on the twin",
+                     "g1.console:start_main"),
+    "run": Command(("g1 run NAME --mode standing|gantry [--view]", "g1 run NAME --sim [--mode gantry]"),
+                   "one task or routine on the robot (--view: its camera in a browser), or on the twin with --sim",
+                   "g1.cli:run_main"),
+    "bench": Command(("g1 bench SUITE",),
+                     "a suite of tasks on the twin, headless, repeated, scored by the twin; one table (suites/)",
+                     "g1.bench:main"),
+    "status": Command(("g1 status",), "is the robot reachable and what state is it in (read-only)",
+                      "g1.envs.robot:status_main"),
+    "moves": Command(("g1 moves [list] | check | play MOVE... | fsm TARGET | walk|side|turn N",),
+                     "Unitree's built-ins stored on the robot: list, check, play; FSM switches in their order; "
+                     "short walks", "g1.envs.moves:main"),
+    "lidar": Command(("g1 lidar",),
+                     "the head lidar through Unitree's SLAM: a live 3D view until Ctrl-C, the map saved (robot only)",
+                     "g1.lidar:lidar_main"),
+    "twin": Command(("g1 twin fetch | status",), "the twin's model, walker and room assets", "g1.twin.main:main"),
+    "trace": Command(("g1 trace compare RUN_A RUN_B | show RUN",),
+                     "how far the twin is from the robot on the same task or routine", "g1.envs.trace:main"),
+    "limits": Command(("g1 limits [SOURCE]",),
+                      "every limit and default in configs/limits.json as one table (or one source: g1 limits guess), "
+                      "and the model configs/model.json selects", "g1.cli:limits_main"),
 }
+
+
+def limits_main(argv: list[str]) -> int:
+    code = limits.main(argv)
+    if code == 0:
+        from g1 import vlm
+        print(f"model: {vlm.DEFAULT_MODEL} on {vlm.PROVIDER}, reasoning_effort {vlm.REASONING_EFFORT}, "
+              f"max_tokens {vlm.MAX_TOKENS}, temperature {vlm.TEMPERATURE:g} (from {vlm.MODEL_PATH})")
+        print("agent: " + ", ".join(f"{k} {v:g}" for k, v in vlm.AGENT_SETTINGS.items()))
+    return code
+
+
+def usage() -> str:
+    lines = []
+    for c in COMMANDS.values():
+        lines += [f"  {line}" for line in c.usage] + [f"      {c.help}"]
+    return "commands:\n" + "\n".join(lines)
 
 
 def main(argv: Optional[list[str]] = None) -> int:
     load_dotenv()              # before anything reads $UNITREE_IFACE, $HF_TOKEN, ...
     argv = list(sys.argv[1:] if argv is None else argv)
-    p = argparse.ArgumentParser(prog="g1", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=sorted(COMMANDS), nargs="?",
-                   help="; ".join(f"{k}: {v}" for k, v in COMMANDS.items()))
+    p = argparse.ArgumentParser(prog="g1", description=__doc__, epilog=usage(),
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("command", choices=list(COMMANDS), nargs="?")
     p.add_argument("args", nargs=argparse.REMAINDER)
     if not argv or argv[0] in ("-h", "--help"):
         p.print_help()
         return 0
     if argv[0] not in COMMANDS:
         p.error(f"unknown command {argv[0]!r}; choose from {', '.join(COMMANDS)}")
-    command, rest = argv[0], argv[1:]
-    if command == "run":
-        return run_main(rest)
-    if command == "bench":
-        from g1.bench import main as bench_main
-        return bench_main(rest)
-    if command == "status":
-        from g1.envs.robot import status_main
-        return status_main(rest)
-    if command == "lidar":
-        from g1.lidar import lidar_main
-        return lidar_main(rest)
-    if command == "moves":
-        from g1.envs.moves import main as moves_main
-        return moves_main(rest)
-    if command == "start":
-        from g1.console import start_main
-        return start_main(rest)
-    if command == "limits":
-        code = limits.main(rest)
-        if code == 0:
-            from g1 import vlm
-            print(f"model: {vlm.DEFAULT_MODEL} on {vlm.PROVIDER}, reasoning_effort {vlm.REASONING_EFFORT}, "
-                  f"max_tokens {vlm.MAX_TOKENS}, temperature {vlm.TEMPERATURE:g} (from {vlm.MODEL_PATH})")
-            print("agent: " + ", ".join(f"{k} {v:g}" for k, v in vlm.AGENT_SETTINGS.items()))
-        return code
-    if command == "twin":
-        from g1.twin.main import main as twin_main
-        return twin_main(rest)
-    from g1.envs.trace import main as trace_main
-    return trace_main(rest)
-
+    return COMMANDS[argv[0]](argv[1:])
 
 if __name__ == "__main__":
     sys.exit(main())
