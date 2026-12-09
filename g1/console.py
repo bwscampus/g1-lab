@@ -494,7 +494,7 @@ def open_session(mode: str, *, sim: bool, stack, iface: Optional[str] = None, kn
         why = available(settings) or (backend_missing if settings["engine"] == "gpt-live" else None)
         if why:
             raise ConnectionError(why)
-        v = Voice(iface, dds_domain(iface), instructions, tools, on_event, settings=settings, muted=muted,
+        v = Voice(iface, domain, instructions, tools, on_event, settings=settings, muted=muted,
                   speaker_on=speaker_on)
         v.start()
         return v
@@ -502,9 +502,10 @@ def open_session(mode: str, *, sim: bool, stack, iface: Optional[str] = None, kn
     if why_not_live is not None and VOICE_SETTINGS["engine"] != "unitree":
         print(f"warning: the live voice cannot connect ({why_not_live}): the robot's own speech recognition and "
               "TtsMaker until that is fixed")
-    session = Session(mic, audio, moves, model, menu, mode=a.mode, routines=routine_menu(), tasks=task_menu(),
-                      runner=robot_runner(), verbose=verbose, camera_factory=open_camera, viewer_factory=view,
-                      lidar_factory=lidar, status_probe=status, knowledge=knowledge, voice_factory=voice_factory,
+    session = Session(mic, audio, moves, model, menu, mode=mode, routines=routines, tasks=tasks,
+                      runner=robot_runner(sim=sim, twin=twin), verbose=verbose, camera_factory=open_camera,
+                      viewer_factory=view, lidar_factory=None if sim else lidar,    # the twin has no lidar
+                      status_probe=status, knowledge=knowledge, voice_factory=voice_factory,
                       voice_engine=VOICE_SETTINGS["engine"], backend=backend)
     moves.confirm = lambda question: True        # the session asks (start, /mode); FSM switches follow its yes
     where = (f"the twin (DDS domain {domain} on {iface}; this computer's speaker and mic)" if sim else "the robot")
