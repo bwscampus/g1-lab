@@ -5,8 +5,8 @@ private to one machine (the token, the robot's address and key). Which model is
 asked, and how, is ``configs/model.json`` (``g1/vlm.py``). Each entry has a
 ``value``, a ``unit``, a ``source`` (where the number came from) and a ``note`` (what
 it bounds). A setting that is a word, not a number, has unit
-``text`` and, when only some words are allowed, ``choices``. ``g1 limits`` prints
-them all as one table. Code reads a value with ``limits.get("name")``; a tool's parameters
+``text`` and, when only some words are allowed, ``choices``.
+Code reads a value with ``limits.get("name")``; a tool's parameters
 refer to one with ``limit("name")`` and its prompt text with ``{limit:name}``.
 
     G1_LIMITS=my_limits.json g1 ...  # another file for one run
@@ -38,7 +38,7 @@ NAMES = (
     "listen_seconds_min", "listen_seconds_max", "listen_seconds_default",
     "bookend_ramp_s", "bookend_ramp_max_s", "return_to_stand_s", "return_ramp_s", "return_released_s", "rpc_timeout_s", "lowstate_timeout_s", "lowstate_settle_s", "lowstate_poll_s", "release_s", "base_send_period_s", "fsm_enter_timeout_s", "fsm_poll_s", "gantry_damp_s", "gantry_lock_stand_s", "restore_fsm_s", "walk_fsm", "moves_settle_s", "moves_overrun_s", "arm_action_s", "console_ctrl_c_window_s", "console_escape_s", "console_refresh_s", "soul_max_chars", "memory_max_chars", "memory_distill_timeout_s", "memory_distill_log_chars", "memory_show_bullets", "task_fill_max_chars", "look_up_timeout_s", "see_frame_timeout_s", "lidar_see_range_m", "lidar_see_floor_m", "talk_quiet_s", "talk_poll_s", "talk_history_turns", "talk_speech_timeout_s", "talk_walk_max_m", "talk_side_max_m", "talk_turn_max_deg", "voice_connect_timeout_s", "voice_restarts_max", "voice_barge_in", "voice_gate_db", "voice_play_chunk_s", "voice_play_ahead_s", "voice_poll_s", "voice_release_s", "voice_stable_s", "voice_stop_hold_s", "voice_transcript_wait_s", "sit_stand_timeout_s", "status_probe_s", "health_period_s",
     "routine_duration_max_s", "routine_keyframes_max", "routine_sample_rate_max_hz",
-    "lidar_max_s", "lidar_print_period_s", "lidar_view_port", "lidar_view_points_max", "lidar_service_start_s", "lidar_service_poll_s", "lidar_timeout_s", "lidar_voxel_m", "slam_type", "slam_map_path",
+    "lidar_print_period_s", "lidar_view_port", "lidar_view_points_max", "lidar_service_start_s", "lidar_service_poll_s", "lidar_timeout_s", "lidar_voxel_m", "slam_type", "slam_map_path",
     "twin_physics_dt_s", "twin_fsm_delay_s", "twin_mimic_s", "twin_lock_stand_s", "twin_mask_arms_out_rad", "twin_sit_s", "twin_seated_fall_z_m", "twin_sit_kp", "twin_sit_kd", "twin_damp_kd", "twin_fall_z_m",
     "twin_fall_tilt_deg", "twin_band_kp", "twin_band_kd", "twin_waist_kp", "twin_waist_kd", "twin_waist_hold_s", "twin_arm_kp",
     "twin_arm_kd", "twin_vel_feedback", "twin_vel_integral", "twin_walk_blend_s",
@@ -127,42 +127,3 @@ def use(path: Path | str | None) -> None:
     new = load(path)
     LIMITS.clear()
     LIMITS.update(new)
-
-
-def table(limits: dict[str, dict] | None = None, width: int | None = None, title: str = "") -> str:
-    """Every limit as one table: name, value, unit, source, note (wrapped to the terminal)."""
-    import shutil
-    import textwrap
-    rows = [(n, f"{e['value']:g}" if isinstance(e["value"], (int, float)) else str(e["value"]),
-             e["unit"], e["source"], e["note"]) for n, e in (LIMITS if limits is None else limits).items()]
-    head = ("name", "value", "unit", "source", "note")
-    w = [max(len(r[i]) for r in rows + [head]) for i in range(4)]
-    width = width or shutil.get_terminal_size((160, 24)).columns
-    note_w = max(30, width - sum(w) - 8)
-    line = lambda c: f"{c[0]:<{w[0]}}  {c[1]:>{w[1]}}  {c[2]:<{w[2]}}  {c[3]:<{w[3]}}  {c[4]}"
-    out = [line(head), line(tuple("-" * n for n in w) + ("-" * min(note_w, 40),))]
-    pad = " " * (sum(w) + 8)
-    for r in rows:
-        note = textwrap.wrap(r[4], note_w) or [""]
-        out.append(line(r[:4] + (note[0],)))
-        out.extend(pad + more for more in note[1:])
-    guesses = sum(r[3] == "guess" for r in rows)
-    out.append(f"\n{len(rows)} limits{title} from {os.environ.get('G1_LIMITS') or PATH}; {guesses} are guesses "
-               f"(source 'guess': review these first). Edit the file to change one.")
-    return "\n".join(out)
-
-
-def main(argv: list[str] | None = None) -> int:
-    """``g1 limits [SOURCE]``: print the table, or only the rows from one source (e.g. guess)."""
-    argv = list(argv or [])
-    if argv and argv[0] in ("-h", "--help"):
-        print(f"usage: g1 limits [{'|'.join(SOURCES)}]\n\n{main.__doc__}")
-        return 0
-    rows = LIMITS
-    if argv:
-        if argv[0] not in SOURCES:
-            print(f"g1 limits: unknown source {argv[0]!r}; choose from {', '.join(SOURCES)}")
-            return 2
-        rows = {n: e for n, e in LIMITS.items() if e["source"] == argv[0]}
-    print(table(rows, title=f" with source {argv[0]!r}" if argv else ""))
-    return 0

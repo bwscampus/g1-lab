@@ -161,11 +161,12 @@ def test_g1_has_its_commands_and_run_three_flags(capsys):
     out = (main([]), capsys.readouterr().out)
     assert out[0] == 0 and "g1 run NAME --sim" in out[1] and "g1 start --mode" in out[1]
     from g1.cli import COMMANDS
-    assert sorted(COMMANDS) == ["lidar", "limits", "moves", "run", "start", "status", "twin"]
+    assert sorted(COMMANDS) == ["run", "start", "twin"]
     with pytest.raises(SystemExit):
         main(["fly"])
     assert "unknown command" in capsys.readouterr().err
-    for gone in ("bench", "trace", "task", "tools", "camera", "decide", "episode", "demo", "scene", "new"):
+    for gone in ("task", "tools", "camera", "decide", "episode", "demo", "scene", "new", "moves", "lidar", "status", "limits",
+                 "bench", "trace"):
         with pytest.raises(SystemExit):
             main([gone])
     with pytest.raises(SystemExit):
@@ -197,6 +198,27 @@ def test_the_robot_needs_a_mode_and_view_is_the_robots_camera(capsys):
     with pytest.raises(SystemExit):
         main(["run", "no_such_task", "--sim"])
     assert "tasks: " in capsys.readouterr().err
+
+
+def test_g1_run_refuses_a_task_with_the_way_to_run_it(tmp_path, capsys):
+    from g1.core import limits
+    from g1.session import task_menu
+    folder = tmp_path / "t"
+    folder.mkdir()
+    (folder / "task.json").write_text(json.dumps({"instruction": "wave", "modes": ["standing"]}))
+    offered = sorted(task_menu())[0]
+    kept_out = next(n for n in sorted(p.name for p in (limits.ROOT / "tasks").iterdir()) if n not in task_menu()
+                    and (limits.ROOT / "tasks" / n / "task.json").is_file())
+    for name, session in ((offered, True), (kept_out, False), (str(folder), False)):
+        for flags in ((), ("--sim",), ("--mode", "standing")):
+            with pytest.raises(SystemExit) as refused:
+                main(["run", name, *flags])                           # before anything touches the network
+            err = capsys.readouterr().err
+            assert refused.value.code == 2 and "is a task" in err
+            if session:
+                assert "g1 start's /task" in err and f"/task {offered}" in err
+            else:
+                assert "/task" not in err and "bench suite on the twin" in err
 
 
 def test_a_routine_runs_records_and_traces(tmp_path, capsys):
@@ -360,17 +382,6 @@ def test_label_run_marks_an_agent_record(tmp_path):
     assert out.name == "20261019-120000_robot_find-it_success" and not run.exists()
     summary = json.loads((out / "summary.json").read_text())
     assert summary["outcome"] == "success" and summary["outcome_source"] == "human" and summary["run"] == out.name
-
-
-def test_g1_limits_prints_every_limit_as_one_table(capsys):
-    from g1.core import limits
-    assert main(["limits"]) == 0
-    out = capsys.readouterr().out
-    assert all(name in out for name in limits.NAMES) and f"{len(limits.NAMES)} limits" in out
-    assert main(["limits", "guess"]) == 0
-    out = capsys.readouterr().out
-    assert "with source 'guess'" in out and "control_dt_s" not in out            # control_dt_s is a robot fact
-    assert main(["limits", "vibes"]) == 2
 
 
 def test_a_task_that_never_walks_gets_no_base_tools_even_standing(tmp_path, monkeypatch):

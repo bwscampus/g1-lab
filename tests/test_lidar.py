@@ -1,5 +1,5 @@
-"""g1 lidar: the PointCloud2 decoding, the map format, the child-process feed, and the command's
-SLAM calls (allow-listed, always ended) against a fake link."""
+"""The lidar: the PointCloud2 decoding, the map format, the child-process feed, and a mapping
+session's SLAM calls (allow-listed, always ended) against a fake link."""
 import math
 import time
 from types import SimpleNamespace as NS
@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 
 from g1.core import config, limits
-from g1.lidar import (MapAccumulator, Scan, SlamLidar, lidar_main, points_from_cloud2, pose_from_odom,
-                      pose_matrix, read_pcd, write_pcd, yaw_deg)
+from g1.lidar import (LidarSession, LidarUnavailable, MapAccumulator, Scan, SlamLidar, points_from_cloud2,
+                      pose_from_odom, pose_matrix, read_pcd, write_pcd, yaw_deg)
 
 
 def header(t=12.5, frame="map"):
@@ -151,7 +151,7 @@ def test_a_subscriber_that_dies_before_a_scan_is_an_error():
         lidar.start()
 
 
-# -- g1 lidar ---------------------------------------------------------------------------
+# -- a mapping session -------------------------------------------------------------------
 
 class FakeState:
     """The robot's service list; a switched service reports running after ``lists_to_start`` reads
@@ -246,27 +246,40 @@ def healthy_fake_lidar():
 
 @pytest.fixture
 def robot(monkeypatch):
-    monkeypatch.setenv("UNITREE_IFACE", "eth0")
-    monkeypatch.delenv("UNITREE_DOMAIN", raising=False)
-    monkeypatch.setitem(limits.LIMITS["lidar_max_s"], "value", 0.3)
     monkeypatch.setitem(limits.LIMITS["lidar_view_port"], "value", 0)
     monkeypatch.setitem(limits.LIMITS["lidar_service_start_s"], "value", 0.2)
     monkeypatch.setitem(limits.LIMITS["lidar_service_poll_s"], "value", 0.01)
     FakeLidar.fail = None
 
 
-def test_g1_lidar_checks_starts_serves_prints_ends_and_saves_the_map(robot, capsys, tmp_path):
+def mapping(link, runs=None, seconds=0.3) -> int:
+    """``/lidar on``, ``seconds`` of mapping, ``/lidar off``: 0, or 1 when it could not start."""
+    session = LidarSession(link, "eth0", 0, lidar_cls=FakeLidar, runs=runs)
+    try:
+        session.start()
+        time.sleep(seconds)
+    except (LidarUnavailable, TimeoutError, ConnectionError) as e:
+        print(f"lidar: {e}")
+        return 1
+    except KeyboardInterrupt:
+        pass
+    finally:
+        session.stop()
+    return 0
+
+
+def test_a_session_checks_starts_serves_prints_ends_and_saves_the_map(robot, capsys, tmp_path):
     link = FakeLink()
-    assert lidar_main([], link=link, lidar_cls=FakeLidar, runs=tmp_path) == 0
+    assert mapping(link, runs=tmp_path) == 0
     out = capsys.readouterr().out
-    assert link.calls == [("init", 0, "eth0"), ("StartMapping", "indoor"),
+    assert link.calls == [("StartMapping", "indoor"),
                           ("EndMapping", limits.get("slam_map_path")), ("CloseSlam",)]
     assert "fields [('x', 0, 7)" in out and "pts" in out and "pose (" in out and "map " in out
     assert "live view http://127.0.0.1:" in out and "ssh -L" in out
-    assert "growing: a map" in out and "voxel map" in out and "4 call(s), 0 failed" in out
+    assert "growing: a map" in out and "voxel map" in out
     saved = list(tmp_path.glob("*/map.pcd"))
     assert len(saved) == 1 and len(read_pcd(saved[0])) > 0 and f"map saved: {saved[0]}" in out
-    assert {c[0] for c in link.calls} - {"init"} <= config.SLAM_METHODS
+    assert {c[0] for c in link.calls} <= config.SLAM_METHODS
     assert link.state.switches == []                                 # both were on: nothing switched
 
 
@@ -277,11 +290,11 @@ def test_g1_lidar_checks_starts_serves_prints_ends_and_saves_the_map(robot, caps
 ])
 def test_a_service_that_is_off_is_switched_on_and_off_again_at_the_end(robot, capsys, tmp_path, statuses, switched):
     link = FakeLink(dict(statuses), lists_to_start=3)
-    assert lidar_main([], link=link, lidar_cls=FakeLidar, runs=tmp_path) == 0
+    assert mapping(link, runs=tmp_path) == 0
     out = capsys.readouterr().out
     assert link.state.switches == [(n, True) for n in switched] + [(n, False) for n in switched]
     assert "switching" in out and "off again (as found)" in out
-    assert [c[0] for c in link.calls[1:]] == ["StartMapping", "EndMapping", "CloseSlam"]
+    assert [c[0] for c in link.calls] == ["StartMapping", "EndMapping", "CloseSlam"]
     assert link.state.statuses == statuses                           # left as it was found
     assert all(n in ("lidar_driver", "unitree_slam") for n, _ in link.state.switches)
 
@@ -292,10 +305,10 @@ def test_a_service_that_is_off_is_switched_on_and_off_again_at_the_end(robot, ca
 ])
 def test_a_service_that_will_not_start_fails_before_any_slam_call_and_is_restored(robot, capsys, state, said):
     link = FakeLink({"lidar_driver": 1, "unitree_slam": 1}, **state)
-    assert lidar_main([], link=link, lidar_cls=FakeLidar) == 1
+    assert mapping(link) == 1
     out = capsys.readouterr().out
     assert said in out and "Unitree app" in out
-    assert link.calls == [("init", 0, "eth0")]
+    assert link.calls == []
     ons = [n for n, on in link.state.switches if on]
     offs = [n for n, on in link.state.switches if not on]
     assert ons == ["lidar_driver", "unitree_slam"]
@@ -306,22 +319,22 @@ def test_a_slam_just_switched_on_is_asked_again_until_it_answers(robot, capsys, 
     link = FakeLink({"lidar_driver": 1, "unitree_slam": 1})
     answers = iter([3104, 3104, 0])
     link.slam_client.StartMapping = lambda t: (link.calls.append(("StartMapping", t)), (next(answers), "{}"))[1]
-    assert lidar_main([], link=link, lidar_cls=FakeLidar, runs=tmp_path) == 0
-    assert [c[0] for c in link.calls[1:]] == ["StartMapping"] * 3 + ["EndMapping", "CloseSlam"]
+    assert mapping(link, runs=tmp_path) == 0
+    assert [c[0] for c in link.calls] == ["StartMapping"] * 3 + ["EndMapping", "CloseSlam"]
     assert "not answering yet" in capsys.readouterr().out
 
 
 def test_a_slam_that_was_already_on_and_does_not_answer_is_asked_once(robot, capsys):
     link = FakeLink()
     link.slam_client.StartMapping = lambda t: (link.calls.append(("StartMapping", t)), (3104, "{}"))[1]
-    assert lidar_main([], link=link, lidar_cls=FakeLidar) == 1
-    assert [c[0] for c in link.calls[1:]] == ["StartMapping", "CloseSlam"]
+    assert mapping(link) == 1
+    assert [c[0] for c in link.calls] == ["StartMapping", "CloseSlam"]
     assert "SLAM did not answer" in capsys.readouterr().out
 
 
 def test_an_unreadable_service_list_stops_before_anything(robot, capsys):
     link = FakeLink(list_code=3104)
-    assert lidar_main([], link=link, lidar_cls=FakeLidar) == 1
+    assert mapping(link) == 1
     assert "service list" in capsys.readouterr().out and link.state.switches == []
 
 
@@ -333,14 +346,14 @@ def test_only_the_lidar_services_can_be_switched():
 
 def test_a_refused_start_after_switching_on_switches_off_again(robot, capsys):
     link = FakeLink({"lidar_driver": 1, "unitree_slam": 0}, refuse=("StartMapping",))
-    assert lidar_main([], link=link, lidar_cls=FakeLidar) == 1
+    assert mapping(link) == 1
     assert link.state.switches == [("lidar_driver", True), ("lidar_driver", False)]
 
 
 def test_a_refused_start_closes_slam_and_fails(robot, capsys):
     link = FakeLink(refuse=("StartMapping",))
-    assert lidar_main([], link=link, lidar_cls=FakeLidar) == 1
-    assert [c[0] for c in link.calls[1:]] == ["StartMapping", "CloseSlam"]
+    assert mapping(link) == 1
+    assert [c[0] for c in link.calls] == ["StartMapping", "CloseSlam"]
     assert "refused to start mapping" in capsys.readouterr().out
 
 
@@ -348,15 +361,9 @@ def test_a_refused_start_closes_slam_and_fails(robot, capsys):
 def test_mapping_is_always_ended_when_the_feed_fails_or_is_interrupted(robot, capsys, tmp_path, fail, rc):
     FakeLidar.fail = fail
     link = FakeLink()
-    assert lidar_main([], link=link, lidar_cls=FakeLidar, runs=tmp_path) == rc
+    assert mapping(link, runs=tmp_path) == rc
     assert not list(tmp_path.glob("*/map.pcd"))                      # nothing mapped, nothing saved
-    assert [c[0] for c in link.calls[1:]] == ["StartMapping", "EndMapping", "CloseSlam"]
-
-
-def test_g1_lidar_refuses_the_twin(monkeypatch):
-    monkeypatch.setenv("UNITREE_IFACE", "lo0")
-    with pytest.raises(SystemExit):
-        lidar_main([], link=FakeLink(), lidar_cls=FakeLidar)
+    assert [c[0] for c in link.calls] == ["StartMapping", "EndMapping", "CloseSlam"]
 
 
 def test_the_live_view_serves_the_page_the_state_the_scan_and_the_map():
@@ -401,51 +408,3 @@ def test_the_live_view_takes_a_free_port_when_its_own_is_taken():
         viewer.stop()
     finally:
         held.close()
-
-
-@pytest.mark.parametrize("sig", ["SIGTERM", "SIGHUP"])
-def test_a_kill_or_a_dropped_ssh_ends_mapping_and_saves_the_map_like_ctrl_c(robot, capsys, tmp_path, monkeypatch, sig):
-    import os
-    import signal
-    import threading
-    monkeypatch.setitem(limits.LIMITS["lidar_max_s"], "value", 30.0)
-    before = signal.getsignal(getattr(signal, sig))
-    threading.Timer(0.5, lambda: os.kill(os.getpid(), getattr(signal, sig))).start()
-    link = FakeLink()
-    t0 = time.monotonic()
-    assert lidar_main([], link=link, lidar_cls=FakeLidar, runs=tmp_path) == 0
-    assert time.monotonic() - t0 < 10                                   # it stopped on the signal, not at 30 s
-    assert [c[0] for c in link.calls[1:]] == ["StartMapping", "EndMapping", "CloseSlam"]
-    assert len(list(tmp_path.glob("*/map.pcd"))) == 1 and "stopping" in capsys.readouterr().out
-    assert signal.getsignal(getattr(signal, sig)) == before             # the old handler is back
-
-
-def test_the_stop_signal_fires_once_so_a_repeat_cannot_reach_the_teardown():
-    import os
-    import signal
-    from g1.lidar import stop_like_ctrl_c
-    previous = stop_like_ctrl_c()
-    try:
-        with pytest.raises(KeyboardInterrupt):
-            os.kill(os.getpid(), signal.SIGTERM)
-            time.sleep(1)
-        os.kill(os.getpid(), signal.SIGTERM)                           # timeout's second, to the group
-        time.sleep(0.05)                                               # ignored: no KeyboardInterrupt
-    finally:
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
-
-
-def test_a_second_signal_during_the_teardown_does_not_cut_it_short(robot, capsys, tmp_path, monkeypatch):
-    import os
-    import signal
-
-    class SignalledSlam(FakeSlam):
-        def EndMapping(self, address):
-            os.kill(os.getpid(), signal.SIGTERM)                       # a kill while mapping ends
-            return super().EndMapping(address)
-    link = FakeLink()
-    link.slam_client = SignalledSlam(link.calls)
-    assert lidar_main([], link=link, lidar_cls=FakeLidar, runs=tmp_path) == 0
-    assert [c[0] for c in link.calls[1:]] == ["StartMapping", "EndMapping", "CloseSlam"]
-    assert len(list(tmp_path.glob("*/map.pcd"))) == 1 and "this finishes on its own" in capsys.readouterr().out

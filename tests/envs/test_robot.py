@@ -226,7 +226,7 @@ def test_verbose_prints_every_call_and_the_health_line(monkeypatch, capsys):
 
 
 def test_probe_verdicts(monkeypatch, capsys):
-    from g1.envs.robot import probe, status_main
+    from g1.envs.robot import probe, status_report
     monkeypatch.setattr("time.sleep", lambda s: None)
 
     closed = []
@@ -254,14 +254,9 @@ def test_probe_verdicts(monkeypatch, capsys):
     assert "refuses" in run(0, 7001, True)["verdict"]
     assert "no LowState" in run(200, 0, False)["verdict"]
     monkeypatch.setattr("g1.envs.robot.probe", lambda iface, seconds, verbose, **kw: run(200, 0, True))
-    monkeypatch.setenv("UNITREE_IFACE", "lo")
-    assert status_main([]) == 0
+    assert status_report("lo") == 0
     text = capsys.readouterr().out
     assert "verdict:  link ok" in text and "lowstate: 10 messages" in text and "on lo" in text and "battery 77%" in text
-    monkeypatch.delenv("UNITREE_IFACE")
-    with pytest.raises(SystemExit):
-        status_main([])                                                   # the interface comes from .env only
-    assert "UNITREE_IFACE" in capsys.readouterr().err
 
 
 def test_status_report_probes_the_domain_it_is_given(monkeypatch, capsys):

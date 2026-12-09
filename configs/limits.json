@@ -137,7 +137,6 @@
     "routine_duration_max_s":     {"value": 120.0, "unit": "s",     "source": "repo",       "note": "longest a routine may last (its timeline, gestures included)"},
     "routine_keyframes_max":      {"value": 200,   "unit": "count", "source": "repo",       "note": "most keyframes in a routine's upper-body track"},
     "routine_sample_rate_max_hz": {"value": 50.0,  "unit": "Hz",    "source": "robot",      "note": "densest a recorded routine may be sampled: the control rate (arm_sdk at 50 Hz); finer samples would never be played"},
-    "lidar_max_s":                {"value": 600.0, "unit": "s",     "source": "repo",       "note": "g1 lidar maps until Ctrl-C or this long, then ends mapping and saves the map"},
     "lidar_print_period_s":       {"value": 1.0,   "unit": "s",     "source": "repo",       "note": "g1 lidar prints one scan line this often"},
     "lidar_view_port":            {"value": 8766,  "unit": "port",  "source": "repo",       "note": "g1 lidar: the live 3D view at http://127.0.0.1:<port> (a free port when this one is taken)"},
     "lidar_view_points_max":      {"value": 200000, "unit": "count", "source": "guess",     "note": "g1 lidar view: most map points sent to the browser a refresh (every other one beyond it, and so on); 6 bytes each"},

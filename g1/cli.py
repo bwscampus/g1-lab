@@ -1,7 +1,7 @@
 """``g1``: the robot, a session at a time or a run at a time.
 
-NAME is a task under tasks/ (an ``instruction`` the vision model works through) or a routine under
-routines/ (a fixed motion, no model). ``--mode standing`` lets the base walk; ``gantry`` never does.
+``g1 run`` NAME is a routine under routines/ (a fixed motion, no model) or its path; a task (an
+``instruction`` the vision model works through) runs from g1 start's /task. ``--mode standing`` lets the base walk; ``gantry`` never does.
 Every other number and default is in configs/limits.json (``g1 limits``), configs/model.json (which
 model, how it is asked) or the task's task.json; .env holds only what is private to this machine
 (the token, the robot's address and key). ``G1_VERBOSE=1`` prints every SDK call and a health line a second.
@@ -315,9 +315,10 @@ def twin_verdict(folder: Path, health: dict) -> Path:
 
 
 def run_main(argv: list[str]) -> int:
-    from g1.agent.task import find, load_task
-    p = argparse.ArgumentParser(prog="g1 run", description="run a task on the robot, or on the twin with --sim")
-    p.add_argument("task", help="a folder under tasks/ (e.g. find_the_mug) or its path; a routine under routines/ (e.g. tpose) plays too")
+    from g1 import routines
+    from g1.agent.task import find, task_names
+    p = argparse.ArgumentParser(prog="g1 run", description="play a routine on the robot, or on the twin with --sim")
+    p.add_argument("routine", help="a folder under routines/ (e.g. tpose) or its path; tasks run from g1 start's /task")
     p.add_argument("--sim", action="store_true", help="run on the twin instead of the robot, in the MuJoCo window")
     p.add_argument("--mode", choices=("standing", "gantry"), default=None,
                    help="standing: on its own feet, may walk (default with --sim). gantry: hanging; "
@@ -329,14 +330,26 @@ def run_main(argv: list[str]) -> int:
     if args.view and args.sim:
         p.error("--view is the robot's camera; --sim already shows the twin in the MuJoCo window")
     try:
-        task = load_task(find(args.task))
-    except ValueError as task_error:
-        from g1 import routines
-        try:                                       # not a task: a routine of that name plays the same way
-            task = routines.run_spec(args.task)
-        except routines.RoutineError:
-            p.error(str(task_error).replace("; tasks:", f"; routines: {', '.join(routines.routine_names()) or 'none'}; tasks:"))
-    return run_task(task, sim=args.sim, mode=args.mode, view=args.view)
+        routines.find(args.routine)
+    except routines.RoutineError as missing:
+        try:
+            folder = find(args.routine)
+        except ValueError:
+            p.error(f"{missing}; tasks: {', '.join(task_names())} ({TASK_HINT})")
+        from g1.session import task_menu
+        from g1.agent.task import ROOT as TASKS_ROOT
+        if folder.resolve() == (TASKS_ROOT / "tasks" / folder.name).resolve() and folder.name in task_menu():
+            p.error(f"{args.routine!r} is a task: {TASK_HINT}, then /task {folder.name}")
+        p.error(f"{args.routine!r} is a task g1 start does not offer (its task.json says \"session\": false, "
+                "or it is not under tasks/): it runs only in a bench suite on the twin")
+    try:
+        spec = routines.run_spec(args.routine)
+    except routines.RoutineError as bad:
+        p.error(str(bad))
+    return run_task(spec, sim=args.sim, mode=args.mode, view=args.view)
+
+
+TASK_HINT = "tasks run from g1 start's /task (g1 start --mode standing|gantry [--sim])"
 
 
 # --------------------------------------------------------------------------
@@ -362,31 +375,11 @@ COMMANDS = {
                      "answers or runs a built-in, routine or task; Esc stops, Ctrl-C twice exits; --sim: on the twin",
                      "g1.console:start_main"),
     "run": Command(("g1 run NAME --mode standing|gantry [--view]", "g1 run NAME --sim [--mode gantry]"),
-                   "one task or routine on the robot (--view: its camera in a browser), or on the twin with --sim",
+                   "one routine on the robot (--view: its camera in a browser), or on the twin with --sim; "
+                   "tasks run from g1 start's /task",
                    "g1.cli:run_main"),
-    "status": Command(("g1 status",), "is the robot reachable and what state is it in (read-only)",
-                      "g1.envs.robot:status_main"),
-    "moves": Command(("g1 moves [list] | check | play MOVE... | fsm TARGET | walk|side|turn N",),
-                     "Unitree's built-ins stored on the robot: list, check, play; FSM switches in their order; "
-                     "short walks", "g1.envs.moves:main"),
-    "lidar": Command(("g1 lidar",),
-                     "the head lidar through Unitree's SLAM: a live 3D view until Ctrl-C, the map saved (robot only)",
-                     "g1.lidar:lidar_main"),
     "twin": Command(("g1 twin fetch | status",), "the twin's model, walker and room assets", "g1.twin.main:main"),
-    "limits": Command(("g1 limits [SOURCE]",),
-                      "every limit and default in configs/limits.json as one table (or one source: g1 limits guess), "
-                      "and the model configs/model.json selects", "g1.cli:limits_main"),
 }
-
-
-def limits_main(argv: list[str]) -> int:
-    code = limits.main(argv)
-    if code == 0:
-        from g1 import vlm
-        print(f"model: {vlm.DEFAULT_MODEL} on {vlm.PROVIDER}, reasoning_effort {vlm.REASONING_EFFORT}, "
-              f"max_tokens {vlm.MAX_TOKENS}, temperature {vlm.TEMPERATURE:g} (from {vlm.MODEL_PATH})")
-        print("agent: " + ", ".join(f"{k} {v:g}" for k, v in vlm.AGENT_SETTINGS.items()))
-    return code
 
 
 def usage() -> str:
