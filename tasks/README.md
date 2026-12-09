@@ -2,16 +2,22 @@
 
 A task is a folder with what to do and its context, no code: `task.json` holds an `instruction`
 (the vision model decides, one tool at a time). A fixed motion with no model is a routine
-(`routines/`, `docs/writing-a-routine.md`); `g1 run` plays either by name.
+(`routines/`, `docs/writing-a-routine.md`), which `g1 run` plays; a task runs from `g1 start`.
 
 ```
-g1 run point_at --sim                 # point at {object} (default: the laptop); g1 start fills it: "point at the water bottle"
-g1 run find_the_mug --sim             # the model searches the room, in the MuJoCo window
-g1 run find_the_mug --mode standing --view   # on the robot, its head camera in a browser
-g1 run point_at_the_laptop --sim      # demo: start beside the table, turn the waist to the laptop, point at it (gantry too)
-g1 run find_and_point_at_the_laptop --sim   # demo: explore the room, walk to the table, point at the laptop (standing only)
-g1 run point_at_what_you_hear --sim   # spoken requests: "point at the mug", then the next, until "stop" (hears; gantry too)
-g1 run sit_in_the_chair --sim         # demo: find the chair, line up, turn around, back up and sit (standing mode only on the robot)
+g1 start --mode standing --sim        # then /task point_at laptop (or say "point at the laptop"); in the MuJoCo window
+g1 start --mode gantry                # on the robot, then /camera on, /task point_at laptop
+```
+
+The rest are not offered in g1 start yet (`"session": false`, not tried on the robot); a g1t bench suite
+(bwscampus/rl-training, `g1-training/`) runs them on the twin:
+
+```
+find_the_mug                          # the model searches the room
+point_at_the_laptop                   # demo: start beside the table, turn the waist to the laptop, point at it (gantry too)
+find_and_point_at_the_laptop          # demo: explore the room, walk to the table, point at the laptop (standing only)
+point_at_what_you_hear                # spoken requests: "point at the mug", then the next, until "stop" (hears; gantry too)
+sit_in_the_chair                      # demo: find the chair, line up, turn around, back up and sit (standing mode only on the robot)
 ```
 
 Runs land under `tasks/NAME/runs/` (git-ignored), each with its `trace.npz`, and one line per run

@@ -9,8 +9,8 @@ GPT-Policy's shape (arXiv:2609.19138): the model picks a tool from a menu and fi
 arguments; the host plans a fixed motion from them, checks it, runs it, waits for the joints
 to settle and reports. `g1 start` is the one interactive session: the robot listens, you type (plain text is chat,
 `/` commands call skills and settings), and it chooses what to do from a fixed menu (a built-in, a
-routine, a task, or just an answer). `g1 run TASK` runs a task on the
-robot (`RobotEnv`, live via `unitree_sdk2py`); `--sim` runs the *same* `RobotEnv` code over DDS
+routine, a task, or just an answer); its `/task` runs a task on the robot and `g1 run ROUTINE` plays a routine
+(`RobotEnv`, live via `unitree_sdk2py`); `--sim` runs the *same* `RobotEnv` code over DDS
 against the **twin** (`g1/twin/`): unitree_mujoco's 29-DoF G1 with a free base and torque
 motors, behind a stand-in onboard controller that answers LocoClient/AudioClient, blends
 arm_sdk, stands and walks with NVIDIA's GR00T whole-body controller (Balance and Walk networks,
@@ -28,7 +28,7 @@ Run it with `--sim` before the robot for anything new.
 - **routine** — our reference motion (`routines/<name>/routine.json`): a timeline of tracks (upper body via
   arm_sdk, base via LocoClient, onboard gestures; full body kept but not played), start to finish, no model.
 - **built-in** — a motion that comes with the robot and runs on Unitree's controller (the stored dances and
-  gestures, walking): `g1 moves`, talk's `move` and `walk`.
+  gestures, walking): g1 start's `/move` and talk's `move`.
 - The robot's menu is built-ins, routines and tasks; talk chooses among them and never authors one.
 - Retired, do not reintroduce: *skill*, *policy* (until a trained closed-loop controller exists),
   *primitive*, *goal*, a catalog file, a tool that servos on vision, a per-tool timeout.
@@ -45,47 +45,33 @@ robot's address): never put an editable setting there.
 pip install -e ".[sim,dev]"          # unitree_sdk2py (needed for --sim too) / unitree_webrtc_connect come from their repos
 g1 twin fetch                        # once: the twin's model (unitree_mujoco), walker (NVIDIA GR00T) and room into assets/
 
-g1 run TASK --sim [--mode gantry]    # the twin in the MuJoCo window (always; mjpython): starts it (TwinProcess),
-                                     # runs RobotEnv over DDS on lo0, stops it. Headless only in tests (G1_TWIN_HEADLESS=1) and g1 bench
-g1 bench SUITE                       # suites/<name>/suite.json: its tasks on the twin, headless, repeat times,
-                                     # scored by the twin (each task's success), one table + report.json (with the
-                                     # input/output tokens and cost); runs several at once, each in a fresh process
-                                     # with its own twin and DDS domain: as many as memory (bench_run_mb) and the
-                                     # performance cores allow, at most bench_parallel_max
-g1 run TASK --mode standing|gantry [--view]   # the robot; --mode is required. standing may walk, gantry never does;
-                                     # --view: its head camera at http://127.0.0.1:8765 (live only)
-g1 status                            # read-only: link ok / robot refuses / no link (UNITREE_IFACE)
-g1 lidar                             # the head lidar via Unitree SLAM: checks lidar_driver + unitree_slam are on
-                                     # (read-only), maps until Ctrl-C with a live 3D view at http://127.0.0.1:8766,
-                                     # then ends mapping and saves runs/lidar/<time>/map.pcd (robot only)
-g1 moves [list] | check MOVE...      # read-only: Unitree's moves stored on the robot (mimic motions = FSM 550<id>,
-                                     # arm:<id|name> arm actions, custom:<name> taught in the app), installed or not
-g1 moves play MOVE... | fsm TARGET   # the robot only, asks first: play stored moves in order from standing; switch the
-                                     # FSM along its order (damp, stand 4, main 200, walk 501, run 801, sit 3; never via damp);
-                                     # a move runs in 550 and ends in 802, where the next plays
-g1 moves walk|side|turn N            # the robot only, asks first: a short walk (SetVelocity's 1 s dead-man, re-sent) in limit walk_fsm (walk mode, 501)
-g1 start --mode standing|gantry [--sim]   # one interactive session (Claude-Code-style terminal); --sim: on the twin
+g1 start --mode standing|gantry [--sim]   # the main entry point: one interactive session (Claude-Code-style terminal); --sim: on the twin
                                      # (one TwinProcess for the session, its window; this computer's speaker and mic;
                                      # the real models), the robot's code to the DDS calls. It listens
                                      # (the live voice: GPT-Live on the raw mic, Sol deciding; else rt/audio_msg) and you type:
                                      # plain text is chat (as if said); the model answers or
                                      # chooses a built-in (5xx/6xx move; standing only; it never walks), a routine or a task
                                      # (model-chosen ones confirmed y/N). /routine /task /move /say call one directly;
-                                     # /skills /mode /fsm /mic /speaker /voice /camera /lidar /memory /soul /status /help /quit. Esc stops what runs, to
+                                     # /skills /mode /fsm /mic /speaker /voice /camera /lidar /memory /soul /save /status /stop /help /exit.
+                                     # /status: read-only, link ok / robot refuses / no link. /lidar on: SLAM mapping with a live 3D view
+                                     # (http://127.0.0.1:8766), off ends mapping and saves runs/lidar/<time>/map.pcd. Esc stops what runs, to
                                      # neutral (or the voice talking); Ctrl-C clears the line (stops a running skill); Ctrl-C twice exits. Modes never change
                                      # the FSM, they block FSMs (gantry: only 0 1 4 200; standing: not 0 1); /fsm ID switches; the
                                      # start brings it up 0 -> 1 -> 4 -> 802 standing, -> 200 gantry (y/N); quitting changes no FSM
+g1 run ROUTINE --sim [--mode gantry] # the twin in the MuJoCo window (always; mjpython): starts it (TwinProcess),
+                                     # runs RobotEnv over DDS on lo0, stops it. Headless only in tests (G1_TWIN_HEADLESS=1) and g1t bench
+g1 run ROUTINE --mode standing|gantry [--view]   # the robot; --mode is required. standing may walk, gantry never does;
+                                     # --view: its head camera at http://127.0.0.1:8765 (live only). Routines only: a task is
+                                     # refused with a pointer to g1 start's /task (a "session": false one: to a g1t bench suite)
 g1 twin fetch|status
-g1 trace compare RUN_A RUN_B | show RUN   # two run dirs of the same task: tracking, sag, lag, A-B difference
-g1 limits [SOURCE]                   # every limit and default in configs/limits.json as one table, + the model in use
 
-TASK = a folder under tasks/ (find_the_mug) or a path; a routine under routines/ (tpose) plays the same way. .env: UNITREE_IFACE, UNITREE_ROBOT_IP,
+ROUTINE = a folder under routines/ (tpose) or a path; a task (tasks/, find_the_mug) runs from g1 start's /task. .env: UNITREE_IFACE, UNITREE_ROBOT_IP,
 UNITREE_AES_128_KEY, UNITREE_DOMAIN, HF_TOKEN, VLM_BASE_URL, OPENROUTER_API_KEY, OPENAI_API_KEY (the live voice; gpt-live's backend also needs OPENROUTER_API_KEY); G1_VERBOSE=1 prints every SDK call.
 Which model is asked, and how, is `configs/model.json` (`provider`, `models`, `reasoning_effort`, `max_tokens`,
 `temperature`, and `agent`: the decision budget, timeouts, retries, image size, history windows; `voice`: g1 start's
 live voice: its engine (gpt-live | realtime | unitree), the GPT-Live model and its backend model (Sol) and effort,
 the realtime model and its noise reduction and turn detection, the voice). It may be tuned
-(benchmark with `g1 bench`); `configs/limits.json` holds the robot's and the run's hard limits, not to be changed
+(benchmark with g1-training's `g1t bench`); `configs/limits.json` holds the robot's and the run's hard limits, not to be changed
 to make a task pass. VLM_MODEL etc. in .env are refused.
 
 pytest                               # all tests, on the in-process twin (~2 min)
@@ -93,12 +79,14 @@ pytest -m dds                        # also: g1 run --sim end to end over DDS (n
 pytest tests/tools/test_tools.py::test_every_tool_pair_is_continuous
 ```
 
+Two repos: g1-lab runs the robot; bwscampus/rl-training (folder `g1-training/`) trains and evaluates (`g1t bench SUITE`,
+`g1t trace compare|show`, suites/, the bench_* limits). It depends on g1-lab, never the reverse.
+
 ## Layout
 
 ```
-g1/cli.py          run | bench | status | twin | trace; run_settings() (every setting an env reads), run_task()/run_once(),
+g1/cli.py          the command table (start | run | twin), run_main (routines only); run_settings() (every setting an env reads), run_task()/run_once(),
                    twin_verdict(), run(), safe_return
-g1/bench.py        g1 bench: load_suite, run_suite, totals (task | execution | infrastructure), table
 g1/core/           config (joint table, STAND_Q, UPPER_BODY, LOCO_METHODS, BASE_VEL_MAX, the URDF's waist/arm chains),
                    limits (configs/limits.json), aim (pixel+distance -> a point, the arm's line, the aim solve: point_to),
                    action (Action, Obs, Segment, Runnable, ease, EPS), poses, images (Pillow, RGB), worker
@@ -109,8 +97,8 @@ g1/tools/          __init__: discovery (TOOLS), menu(), the three renderings, pa
                    shake_hand) · posture (sit: SetFsmId(3)) · speech (say: AudioClient.TtsMaker) · control (hold, listen, check +
                    dry_run, done, give_up, takeover, handback)
 g1/envs/           base (Env, EnvAbort, shield_sigint, verbose, sdk_log), monitor (JointMonitor), scene (the room),
-                   robot (RobotEnv, ArmSdk, BaseCommander, Health, probe/status_main), moves (g1 moves), sdk (RPC_CODES, explain, call, FSM_NAMES),
-                   link (DdsLink: the SDK seam), sim (SimEnv = RobotEnv on the in-process twin: the tests' env), trace
+                   robot (RobotEnv, ArmSdk, BaseCommander, Health, probe/status_report: /status), moves (stored moves, FSM path: /move /fsm), sdk (RPC_CODES, explain, call, FSM_NAMES),
+                   link (DdsLink: the SDK seam), sim (SimEnv = RobotEnv on the in-process twin: the tests' env), trace (the recorder: trace.npz)
 g1/twin/           assets (g1 twin fetch), model (unitree_mujoco G1 + head camera), walker (GR00T: Balance + Walk),
                    onboard (the stand-in onboard controller: FSM, arm_sdk blend, stand/walk, gestures, falls),
                    services (sport/voice/arm/motion_switcher/twin handlers: + stand-in stored moves, PlayStream, Begin),
@@ -119,7 +107,7 @@ g1/twin/           assets (g1 twin fetch), model (unitree_mujoco G1 + head camer
 g1/camera.py       Frame, Camera (+subscribe), DirCamera, WebRTCCamera (from a laptop), DirectCamera (on the robot's
                    Jetson: the video hub's multicast, hardware decode), ShmCamera (the twin's), Viewer (--view)
 g1/lidar.py        Scan (points N x 4 in m + the 4x4 pose), points_from_cloud2, MapAccumulator, write_pcd,
-                   SlamLidar (SLAM's points + odom from a child process), save_map, lidar_main (g1 lidar);
+                   SlamLidar (SLAM's points + odom from a child process), save_map, LidarSession (/lidar);
                    lidar_view.py: LidarViewer (the live 3D view: a canvas page, state.json, scan.bin, map.bin)
 g1/microphone.py   Microphone (rt/audio_msg: the robot's speech recognition, an utterance log), heard_view; sounds in g1/core/sounds.py
 g1/vlm.py          VLMClient (Hugging Face or OpenRouter), load_dotenv, VOICE_SETTINGS (model.json voice)
@@ -140,7 +128,6 @@ g1/routines.py     routines: SCHEMA, load_routine, routine_names, compile_segmen
 g1/agent/          agent (Agent, build_agent), decider (AgentContext/AgentTurn/Decision, observation(), instructions(),
                    VLMDecider), episode (EpisodeWriter, load_episode), task (find, load_task, run_config, code_snapshot, record_result),
                    demos (promote, load_demos, render: in-context demos, host truth never copied)
-suites/            stationary/ (point_at_the_laptop x 10), point_on_request/ (point_at_what_you_hear x 5); runs/ inside are git-ignored
 tasks/             point_at/ (point at {object}, g1 start fills it; keeps pointing until told to stop), and not in g1 start ("session": false):
                    point_at_the_laptop/, find_the_mug/, find_and_point_at_the_laptop/, sit_in_the_chair/, point_at_what_you_hear/
                    (spoken requests, hears); runs and results.jsonl inside are git-ignored, demos/ is not
@@ -176,7 +163,7 @@ root via `pythonpath`. `limits.ROOT` is the repo root (configs/, tasks/, assets/
   the robot refused), appended to `env.sdk_log` (the Agent writes each as an `sdk_call` event). In `setup` a
   failure raises `SystemExit` with a hint **before** arm_sdk is touched (`_require`); in teardown it is printed,
   never raised. `--mode standing` refuses a robot not in `sdk.STANDING_FSMS` and restores only such an FSM.
-  `g1 status` is the read-only probe; `G1_VERBOSE=1` prints every call and a per-second health line.
+  g1 start's `/status` is the read-only probe; `G1_VERBOSE=1` prints every call and a per-second health line.
 - **No pose reset.** The bookends only blend the weight (`takeover`: 0→1 holding the observed pose;
   `handback`: 1→0 holding the last pose); walking tools use `{}` (base only); only `arm_path` and the arm
   presets move the arms, and a tool that needs a starting pose makes it its own first segment. No
@@ -203,11 +190,11 @@ root via `pythonpath`. `limits.ROOT` is the repo root (configs/, tasks/, assets/
   in `RobotEnv._command`; a failed speech warns and continues, a failed gesture raises.
   `PlayStream`/`SetVolume`/`LedControl` are never reachable from a reply. `config.VOICE_METHODS` (`PlayStream`,
   `PlayStop`) are called only by `g1/voice/` with the realtime model's own voice (`tests/voice/test_voice.py` guards it). Built-ins (Unitree's stored
-  moves) play only from `g1 moves` (a person at the keyboard, any move) and talk (the model, ids 5xx/6xx
-  only, standing mode); only `g1 moves`, the session's `/fsm`, its start's bring-up and a built-in move (and back) change the FSM outside a run.
+  moves) play only from g1 start: `/move` (a person at the keyboard) and talk (the model), ids 5xx/6xx
+  only, standing mode; only the session's `/fsm`, its start's bring-up and a built-in move (and back) change the FSM outside a run.
   The session runs a routine or task only through `cli.run_once` (never arm_sdk, the FSM or a tool itself;
   `tests/test_session.py` guards it); one the model chooses is confirmed y/N, one you type is not.
-  `g1 lidar` makes only `config.SLAM_METHODS` (start mapping 1801, end mapping 1802, close SLAM 1901) and
+  g1 start's `/lidar` makes only `config.SLAM_METHODS` (start mapping 1801, end mapping 1802, close SLAM 1901) and
   switches only `lidar.SERVICES` (`lidar_driver`, `unitree_slam`): on when off, and off again at the end
   only those it switched on (the robot is left as found). It never navigates.
 - **The mode is who commands the legs.** `gantry`: we never do (no Move, Sit, stored move or walk mode; the arms
@@ -242,7 +229,7 @@ root via `pythonpath`. `limits.ROOT` is the repo root (configs/, tasks/, assets/
   a tick from `link.lowstate_reader()` (cyclonedds KeepLast 1, no listener). A Python callback for each of the
   robot's ~1000 samples/s falls behind as soon as another thread is busy, and every RPC reply in the process
   waits behind it: 3104 after the full timeout while the robot carries the command out (`say` on the Jetson).
-  `lowstate(callback)` is for short probes only (`g1 status`, `g1 moves`).
+  `lowstate(callback)` is for short probes only (g1 start's `/status`).
 - **Frames are RGB everywhere**; image I/O only through `g1/core/images.py` (Pillow). OpenCV is not
   used and must not be imported (its bundled ffmpeg collides with PyAV's, which decodes the robot's video).
 - **The view never touches the tick.** `--view` (live runs) serves the env's camera slot (`Env.source()`)
@@ -256,10 +243,10 @@ root via `pythonpath`. `limits.ROOT` is the repo root (configs/, tasks/, assets/
   `tilts_waist: false`: on the robot, the torso tilting at the arm gain (kp 60) tipped it; locking the yaw too left
   `point` aiming only along the torso's heading (the shoulder is 12 cm right of the camera), so it missed.
 - **A task may take a slot.** task.json `fill` declares each `{name}` its instruction names (a note and the
-  default `g1 run` uses, which the twin's `success` is scored on); `load_task(d, fill=...)` fills and cleans them
+  default used when none is given (`g1t bench`), which the twin's `success` is scored on); `load_task(d, fill=...)` fills and cleans them
   (`task_fill_max_chars`), and drops `success` when a value is not its default (the criteria name the default's object). In g1 start the model fills them through `run_task`'s arguments (`/task point_at water
   bottle` when typed); a task with an unfilled slot is refused and asked again. `"session": false` keeps a task out
-  of g1 start (not yet tried on the robot); `g1 run` and `g1 bench` still run it.
+  of g1 start (not yet tried on the robot); only a g1t bench suite runs it.
 - **g1 start's chat sees on demand.** Its `see` tool takes the camera's newest frame (switching the camera on if
   it is off; `see_frame_timeout_s`) and, with the lidar on, `lidar.surroundings` (the nearest thing in each of 8
   directions from one SLAM scan, the floor left out), then asks the model again with them, without `see` or `look_up`.

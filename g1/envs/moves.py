@@ -156,7 +156,7 @@ class Moves:
 
     def _require(self, code: int, what: str) -> None:
         if code != 0:
-            hint = ("no reply from the robot: check the link (g1 status)" if sdk.is_transport(code) else
+            hint = ("no reply from the robot: check the link (/status)" if sdk.is_transport(code) else
                     "the robot refused: the remote or the app may own it, or this state does not allow it")
             raise SystemExit(f"{what} failed with {sdk.explain(code)}; {hint}")
 
@@ -206,11 +206,11 @@ class Moves:
         start = self.fsm()
         if start not in PLAY_FSMS:
             raise SystemExit(f"stored moves play from standing (FSM {', '.join(map(str, sorted(PLAY_FSMS)))}); "
-                             f"the robot reports {sdk.fsm_name(start)}: g1 moves fsm walk (or the remote) first")
+                             f"the robot reports {sdk.fsm_name(start)}: /fsm 501 (or the remote) first")
         for m in moves:
             if m.get("fsm") and start not in m["fsm"]:
                 raise SystemExit(f"arm:{m['id']} ({m['label']}) runs only in FSM {m['fsm']}; the robot is in "
-                                 f"{sdk.fsm_name(start)} (g1 moves fsm walk)")
+                                 f"{sdk.fsm_name(start)} (/fsm 501)")
         total = sum(m["duration"] or limits.get("arm_action_s") for m in moves)
         print(f"from FSM {sdk.fsm_name(start)}, about {total:.0f} s:")
         for m in moves:

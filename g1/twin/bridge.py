@@ -1,6 +1,6 @@
 """The DDS transport of ``g1 twin``: the twin on the loopback interface, speaking
-the robot's protocol, so unmodified robot code (``g1 run TASK --sim``, the
-SDK's examples, ``g1 status``) talks to it as it would to the G1.
+the robot's protocol, so unmodified robot code (``g1 run ROUTINE --sim``, ``g1 start --sim``,
+the SDK's examples) talks to it as it would to the G1.
 
   services     an ``unitree_sdk2py.rpc.server.Server`` per service (sport, voice,
                motion_switcher) answering on rt/api/<name>/request, every API id

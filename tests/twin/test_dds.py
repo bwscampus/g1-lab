@@ -1,4 +1,4 @@
-"""``g1 run TASK --sim`` end to end: it starts the twin in its own process, runs the robot
+"""``g1 run ROUTINE --sim`` end to end: it starts the twin in its own process, runs the robot
 env's code against it over DDS on the loopback interface, and stops it. Real time and
 needs unitree_sdk2py: run with ``pytest -m dds``."""
 import json

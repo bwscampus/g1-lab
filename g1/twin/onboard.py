@@ -180,7 +180,7 @@ class Onboard:
             if fsm % 1000 not in MIMIC or self.fsm not in PLAY_FSMS:
                 return 3203
             self.mimic = (fsm % 1000, math.inf)
-            self.pending = (FSM_MIMIC, t)        # reported at once, as the robot does (g1 moves takes a
+            self.pending = (FSM_MIMIC, t)        # reported at once, as the robot does (/move takes a
             return 0                             # move that is not in 550 within two polls as over)
         elif fsm not in FSMS or (fsm == FSM_RUN and self.fsm == FSM_SIT):
             return 3203                          # the twin does not play this FSM (nor stand up from a chair)

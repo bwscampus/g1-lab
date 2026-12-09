@@ -11,8 +11,7 @@ VLM_BASE_URL        huggingface, optional: another Hugging Face endpoint, e.g. a
 OPENROUTER_API_KEY  openrouter: a key from https://openrouter.ai/settings/keys
 ```
 
-Which model is asked, and how, is `configs/model.json` (not `.env`, not `configs/limits.json`;
-`g1 limits` prints it on its last line):
+Which model is asked, and how, is `configs/model.json` (not `.env`, not `configs/limits.json`):
 
 ```
 provider            huggingface | openrouter: who is asked (switch here, nothing else changes)
@@ -35,7 +34,7 @@ notes               why each value is what it is
 
 A typo or a missing key there fails at import, naming it. Setting `VLM_MODEL`, `VLM_MAX_TOKENS` or
 `VLM_REASONING_EFFORT` in `.env` is refused with a pointer to the file, so an old `.env` never
-silently overrides it. Everything in model.json may be tuned and compared with `g1 bench`;
+silently overrides it. Everything in model.json may be tuned and compared with g1-training's `g1t bench`;
 `configs/limits.json` holds the robot's and the run's hard limits.
 
 Thinking time is most of a decision's wall time. Left to the provider, DeepSeek-V4.1-Flash
@@ -45,7 +44,7 @@ effort sent.
 
 Put the key in `.env` in the repo root (`cp .env.example .env`; git-ignored; exported
 variables win) or export it. A task with an `instruction` uses them; try one on the twin
-before spending a robot run: `g1 run find_the_mug --sim`.
+before spending a robot run: `g1 start --mode standing --sim`, then `/task point_at laptop`.
 
 ## What the model is sent
 

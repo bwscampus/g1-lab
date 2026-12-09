@@ -1,4 +1,4 @@
-"""A task: a folder with what to do and its context, no code. It is what ``g1 run`` runs.
+"""A task: a folder with what to do and its context, no code. It is what g1 start's ``/task`` runs.
 
     tasks/<name>/
         task.json       an instruction (the model decides, one tool at a time),
@@ -95,7 +95,7 @@ SCHEMA = {
                  "propertyNames": {"pattern": "^[a-z_]+$"},
                  "description": "slots the instruction names as {name}, filled when the task is started (g1 start: "
                                 "\"point at the water bottle\" fills object); each with a note for whoever fills it "
-                                "and the default g1 run uses (the twin's success is scored on the default)"},
+                                "and the default used when none is given (the twin's success is scored on the default)"},
         "walks": {"type": "boolean", "default": True,
                   "description": "false: the base is never driven in this task, in any mode (no move, walk_forward, "
                                  "turn or sit; the legs only balance under Unitree's controller): look and point only"},
@@ -108,7 +108,7 @@ SCHEMA = {
                                        "arm_sdk message, waist_lock_kp/kd): tilting the torso side to side or forward "
                                        "tipped the robot. Yaw still turns (look, point_to), at the same stiff gains"},
         "session": {"type": "boolean", "default": True,
-                    "description": "offered in g1 start (false: g1 run and g1 bench only, e.g. not yet tried on the robot)"},
+                    "description": "offered in g1 start (false: only in a g1t bench suite, e.g. not yet tried on the robot)"},
         "notes": {"type": "string", "default": "", "description": "for people; the model never sees it"},
     },
 }

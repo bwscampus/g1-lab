@@ -431,7 +431,7 @@ class LidarSession:
         state.Init()
         code, off = services_off(state, log=self.log, verbose=self.verbose)
         if code != 0:
-            raise LidarUnavailable("cannot read the robot's service list; is the robot reachable? (g1 status)")
+            raise LidarUnavailable("cannot read the robot's service list; is the robot reachable? (/status)")
         self.state = state
         deadline = time.monotonic() + limits.get("lidar_service_start_s")
         if off:

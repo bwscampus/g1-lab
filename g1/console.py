@@ -529,7 +529,7 @@ def start_main(argv: list[str]) -> int:
     p.add_argument("--sim", action="store_true",
                    help="the twin instead of the robot: the same session code over DDS against the MuJoCo twin "
                         "(its window), this computer's speaker and mic for the live voice; the models are the real "
-                        "ones. If it works here and not on the robot, look at the link (g1 status)")
+                        "ones. If it works here and not on the robot, look at the link (/status)")
     a = p.parse_args(argv)
     iface = None
     if not a.sim:

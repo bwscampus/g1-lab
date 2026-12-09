@@ -6,9 +6,9 @@
 |---|---|
 | **tool** | what the model picks, one per turn, and the host executes: a fixed motion (or a query) computed from its arguments, checked, executed, settled and reported. One class: name, prompt, `params`, `segments()`. Ends by construction. Visible to the model by default. |
 | **instruction** | the goal text the model is given (`task.json`'s `instruction`). |
-| **task** | a folder with an instruction and its context (scene, safety notes, budget, demos); no code. What `g1 run` runs and `g1 start` may choose. |
+| **task** | a folder with an instruction and its context (scene, safety notes, budget, demos); no code. What `g1 start` runs (`/task`, or the model's choice). |
 | **routine** | ours, not GPT-Policy's: a reference motion (`routines/<name>/routine.json`), a timeline of tracks (upper body via arm_sdk, base via LocoClient, onboard gestures; full body kept, not played), compiled to segments and played start to finish with no model. |
-| **built-in** | ours: a motion that comes with the robot and runs on Unitree's controller (stored dances and gestures, walking); `g1 moves`, the session's `move`/`walk`. |
+| **built-in** | ours: a motion that comes with the robot and runs on Unitree's controller (stored dances and gestures, walking); the session's `/move` and the model's `move`. |
 | **demo** | ours: a successful earlier run of a task, promoted by a person, shown to the model at the head of every request of the next run (`g1/agent/demos.py`). |
 | **observation** | the one JSON object a turn sends: instruction, images, measured state, extra, `previous_result`. |
 | **decision** | the model's reply: `{"name": tool, "arguments": {...}}`, validated against the tool's schema. |
@@ -114,15 +114,15 @@ joints and the IMU's pelvis tilt, never a distance.
 There is one env class, `RobotEnv` (`g1/envs/robot.py`), and two things it can talk to.
 Every SDK object, sleep and clock read comes from its link (`g1/envs/link.py`).
 
-**The robot** (`g1 run TASK --mode ...`): only high-level control. The camera connects over
+**The robot** (`g1 run ROUTINE --mode ...`, g1 start's runs): only high-level control. The camera connects over
 WebRTC before any FSM change; `LocoClient` FSM transitions (`--mode gantry`: Damp → FSM 4 →
 FSM 200 → run → release → Damp; `--mode standing`: remember the FSM → FSM 200 → run → release
 → restore); then arm targets on `rt/arm_sdk`; base velocity through `LocoClient.Move` in
 standing mode only (a 1 s dead-man re-sent from a 10 Hz thread, `StopMove` before the arms
 release); the monitor runs report-only. Never call the SDK from `step`.
 
-**The twin** (`g1 run TASK --sim`): `TwinProcess` (`g1/twin/main.py`) starts the twin as its
-own process for the task's scene, on the loopback interface and a private DDS domain
+**The twin** (`g1 run ROUTINE --sim`): `TwinProcess` (`g1/twin/main.py`) starts the twin as its
+own process for the run's scene, on the loopback interface and a private DDS domain
 (`g1/twin/bridge.py`: SDK RPC servers for sport, voice, arm, motion_switcher and the twin's own
 `Begin` and `Summary`, `rt/lowstate` at 500 Hz, `rt/arm_sdk`, `rt/audio_msg` with a task's scripted `voices` and its
 speaker's `play_state`; the head camera in shared memory), runs the
@@ -145,7 +145,7 @@ or a fall (the twin's `Summary`) and aborts after `max_violations`.
 
 The tests use `SimEnv` (`g1/envs/sim.py`), the same `RobotEnv` with the link swapped for an
 in-process loopback that steps the twin in lockstep on sim time: about 30x real time headless,
-and two runs are bit-identical. Every run writes `trace.npz`; `g1 trace compare` reports how far
+and two runs are bit-identical. Every run writes `trace.npz`; g1-training's `g1t trace compare` reports how far
 the twin's joints are from the robot's on the same task, and the twin's `twin_*` limits are
 what to tune until they agree.
 
