@@ -11,7 +11,7 @@ a routine (our fixed joint motion) or a task. All of it runs on a MuJoCo twin of
 
 ```
 g1 start --mode standing             # the session: it listens, you type (/help); Esc stops a skill, Ctrl-C twice exits
-g1 start --mode standing --sim       # the same session on the twin, in the MuJoCo window (/task point_at: needs a model key)
+g1 start --mode standing --sim       # the same session on the twin, in the MuJoCo window (/task point_at laptop: needs a model key)
 g1 run tpose --sim                   # a routine on the twin, in the MuJoCo window: the robot code, over DDS
 g1 run tpose --mode gantry           # the routine on the robot, hanging in a gantry (never walks); --view: its camera
 g1 twin fetch                        # once: the twin's model, walker and room
@@ -89,7 +89,7 @@ file holds the provider, a model id for each, `reasoning_effort`, `max_tokens` a
 every other setting is in `configs/limits.json` (see `docs/vision-model.md`). Then:
 
 ```
-g1 start --mode standing --sim       # then /task point_at: a whole task on the twin; recorded, no questions asked
+g1 start --mode standing --sim       # then /task point_at laptop: a whole task on the twin; recorded, no questions asked
 ```
 
 ### 3. The robot — control, then the camera

@@ -13,7 +13,7 @@ process on the loopback interface:
 
 ```
 g1 run tpose --sim --mode standing
-g1 start --mode standing --sim         # the session, then /task point_at
+g1 start --mode standing --sim         # the session, then /task point_at laptop
 ```
 
 The robot's address comes from `.env`, never a flag: `UNITREE_IFACE` (the laptop's

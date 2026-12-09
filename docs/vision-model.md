@@ -44,7 +44,7 @@ effort sent.
 
 Put the key in `.env` in the repo root (`cp .env.example .env`; git-ignored; exported
 variables win) or export it. A task with an `instruction` uses them; try one on the twin
-before spending a robot run: `g1 start --mode standing --sim`, then `/task point_at`.
+before spending a robot run: `g1 start --mode standing --sim`, then `/task point_at laptop`.
 
 ## What the model is sent
 
