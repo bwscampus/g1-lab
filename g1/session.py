@@ -10,7 +10,7 @@ it cannot connect (or loses the connection too often): for each thing said (``rt
 speech recognition) or typed as chat, the model makes exactly one choice:
 
 * ``say``: an answer, spoken with ``TtsMaker``; no action.
-* ``move``: a **built-in** stored dance or gesture (ids 5xx/6xx), played by ``g1 moves``'s player;
+* ``move``: a **built-in** stored dance or gesture (ids 5xx/6xx), played by ``g1/envs/moves.py``'s player;
 * ``play_routine``: a **routine** (``routines/``); ``run_task``: a **task** (``tasks/``).
 * ``remember``: a fact kept in MEMORY.md (or one forgotten), with a line said.
 * ``ignore``: not meant for it.

@@ -80,7 +80,7 @@ MODES = ("gantry", "standing")
 
 class Health:
     """LowState arrival times. In a run, ``ArmSdk.poll`` ticks it when a new sample was taken
-    (so the rate is at most one a control tick); g1 status ticks it in its callback, per sample."""
+    (so the rate is at most one a control tick); /status's probe ticks it in its callback, per sample."""
 
     def __init__(self, clock=time.monotonic) -> None:
         self.clock = clock
@@ -138,7 +138,7 @@ class ArmSdk:
         while self.poll() is None:
             if self.link.now() - t0 > timeout:
                 raise TimeoutError(f"no LowState received in {timeout:.0f}s on {iface or 'the interface'}: "
-                                   "the DDS link (interface, subnet, the robot's services); run g1 status")
+                                   "the DDS link (interface, subnet, the robot's services); g1 start's /status")
             self.link.sleep(limits.get("lowstate_poll_s"))
         self.link.sleep(settle)
         return np.array([m.q for m in self.poll().motor_state[:NUM_JOINTS]])
@@ -458,10 +458,10 @@ class RobotEnv(Env):
         """A failed call during bring-up stops before the arms are touched."""
         if code == 0:
             return
-        hint = ("no reply from the robot: check the interface and the DDS link (g1 status)"
+        hint = ("no reply from the robot: check the interface and the DDS link (g1 start's /status)"
                 if sdk.is_transport(code) else
                 "the robot refused: the app or the remote may own the FSM, or it is in a protection state "
-                "(g1 status shows what it reports)")
+                "(g1 start's /status shows what it reports)")
         raise SystemExit(f"{what} failed with {sdk.explain(code)}; {hint}")
 
     def _enter_main(self, link) -> None:
@@ -477,7 +477,7 @@ class RobotEnv(Env):
             if link.now() - t0 > limits.get("fsm_enter_timeout_s"):
                 raise SystemExit(f"the robot did not enter FSM {FSM_MAIN} within {limits.get('fsm_enter_timeout_s'):g} s (reports "
                                  f"{sdk.fsm_name(fsm)}): another controller may own the FSM, or it is in "
-                                 "a protection state; check the app and the remote, run g1 status")
+                                 "a protection state; check the app and the remote, g1 start's /status")
             link.sleep(limits.get("fsm_poll_s"))
 
     def _fsm(self):
@@ -809,7 +809,7 @@ class RobotEnv(Env):
 
 
 # --------------------------------------------------------------------------
-# g1 status: is it the link, or is the robot refusing?
+# g1 start's /status: is it the link, or is the robot refusing?
 # --------------------------------------------------------------------------
 
 def probe(iface: str, seconds: float = limits.get("status_probe_s"), verbose: bool = False, factory=None, loco_cls=None,

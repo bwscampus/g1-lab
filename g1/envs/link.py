@@ -4,10 +4,10 @@ in-process on sim time (``g1/twin/loopback.py:LoopbackLink``).
 
     init(domain, iface)       ChannelFactoryInitialize
     loco() / audio()          LocoClient / AudioClient
-    mimic(loco)               LocoClient + GetMimicMotion (the robot's stored motions; g1 moves)
-    arm_action()              the arm service: preset and taught upper-body actions (g1 moves)
+    mimic(loco)               LocoClient + GetMimicMotion (the robot's stored motions; /move)
+    arm_action()              the arm service: preset and taught upper-body actions (/move)
     twin_client()             the twin's own service (Begin, Summary), only when talking to a twin
-    lowstate(callback)        subscribe rt/lowstate (short probes only: g1 status, g1 moves)
+    lowstate(callback)        subscribe rt/lowstate (short probes only: /status)
     lowstate_reader()         rt/lowstate read on demand, the newest sample (a run's ArmSdk)
     audio_msg(callback)       subscribe rt/audio_msg: the robot's speech recognition (g1/microphone.py)
     arm_sdk() / lowcmd()      the rt/arm_sdk publisher and a LowCmd_ buffer to fill
@@ -129,7 +129,7 @@ class DdsLink:
         return TwinClient()
 
     def robot_state(self):
-        """The robot's service list (read-only here: g1 lidar never calls ServiceSwitch)."""
+        """The robot's service list (/lidar: ServiceList, and ServiceSwitch only for lidar.SERVICES)."""
         from unitree_sdk2py.go2.robot_state.robot_state_client import RobotStateClient
         return RobotStateClient()
 

@@ -1,4 +1,4 @@
-"""``g1 lidar``'s live view: the map and the latest scan in 3D in a browser, as ``--view`` is the camera's.
+"""``/lidar``'s live view (g1 start): the map and the latest scan in 3D in a browser, as ``--view`` is the camera's.
 
 An HTTP server on ``127.0.0.1:lidar_view_port`` (a free port when that one is taken; from a laptop,
 ``ssh -L``), on its own threads, reading the lidar's latest-only slot and the map accumulator's array
@@ -131,7 +131,7 @@ class LidarViewer:
 
 
 PAGE = r"""<!doctype html>
-<html><head><meta charset="utf-8"><title>g1 lidar</title>
+<html><head><meta charset="utf-8"><title>lidar</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 html,body{margin:0;height:100%;background:#0d0f12;color:#cfd6df;font:13px/1.4 -apple-system,system-ui,sans-serif;overflow:hidden}
@@ -147,7 +147,7 @@ button.on{background:#25557c;border-color:#3d7db3}
   background:linear-gradient(90deg,#3040ff,#00d0ff,#30ff60,#ffe000,#ff3000)}
 </style></head><body>
 <canvas id="c"></canvas>
-<div id="hud">g1 lidar: connecting…</div>
+<div id="hud">lidar: connecting…</div>
 <div id="bar">
   <button id="top">Top</button><button id="tilt">3D</button>
   <button id="follow" class="on">Follow robot</button>
@@ -277,7 +277,7 @@ async function poll() {
       `pose x ${p[3].toFixed(2)}  y ${p[7].toFixed(2)}  z ${p[11].toFixed(2)} m  yaw ${s.yaw_deg.toFixed(1)}°\n` +
       `floor z ${s.floor_z.toFixed(2)} m   ${mins}:${String(secs).padStart(2, "0")} mapping`;
   } catch (e) {
-    hud.textContent = "g1 lidar: not connected (" + e.message + ")\nis g1 lidar still running? (its map is saved when it ends)";
+    hud.textContent = "lidar: not connected (" + e.message + ")\nis /lidar still on? (its map is saved when it ends)";
   }
   setTimeout(poll, 200);
 }

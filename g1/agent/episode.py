@@ -47,7 +47,7 @@ def load_png(path: Path) -> np.ndarray:
 
 def fresh_dir(parent: Path, stamp: str, rest: str) -> Path:
     """``parent/<stamp>_<rest>``, made now; ``<stamp>-2_<rest>`` and on when runs of one task start in
-    the same second (g1 bench runs several at once)."""
+    the same second (g1t bench runs several at once)."""
     parent.mkdir(parents=True, exist_ok=True)
     k = 1
     while True:

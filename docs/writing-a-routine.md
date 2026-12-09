@@ -2,7 +2,7 @@
 
 A routine is our reference motion: a folder under `routines/` with a `routine.json` (and, for a
 recorded motion, a `motion.npz`), no code. It plays start to finish with no model in the loop:
-`g1 run NAME` plays it, `g1 start` can choose it (or you, with `/routine` or `/task`), and a task's model can play an upper-body one as
+`g1 run NAME` plays it, `g1 start` can choose it (or you, with `/routine`), and a task's model can play an upper-body one as
 a single step (`play_routine`).
 
 ```
@@ -11,7 +11,7 @@ g1 run salute --sim                    # on the twin, fully checked
 g1 run salute --mode gantry            # on the robot, hanging (an upper-body routine)
 ```
 
-A built-in is different: it comes with the robot and runs on Unitree's controller (`g1 moves`).
+A built-in is different: it comes with the robot and runs on Unitree's controller (g1 start's `/move`).
 A task is different too: the model decides each step (`docs/writing-a-task.md`).
 
 ## routine.json: a timeline of tracks
@@ -63,10 +63,10 @@ Rules the loader checks (`g1/routines.py`, before anything moves):
   arm lowered if it ends pointing, the handback (1 to 0 holding where it ended). Nothing moves the
   arms to a neutral pose that the routine does not say: start from where the arms are, or make
   the stand pose your first keyframe.
-* Ctrl-C (in `g1 run` or in talk) runs the safe return: from the last commanded pose to the stand
+* Ctrl-C (in `g1 run`; in `g1 start`, Esc or Ctrl-C) runs the safe return: from the last commanded pose to the stand
   pose, the weight to 0, the base stopped.
 * Runs land under `routines/NAME/runs/` (git-ignored) with `summary.json`, `config.json` and
-  `trace.npz`; `g1 trace compare` compares two of them (the twin's and the robot's).
+  `trace.npz`; g1-training's `g1t trace compare` compares two of them (the twin's and the robot's).
 
 `routines/tpose` and `routines/sixseven` are the examples: keyframes written out from the presets
 they used to be.

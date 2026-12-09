@@ -162,7 +162,7 @@ def test_standing_mode_skips_the_transition_when_already_in_control(monkeypatch,
 
 
 def test_bring_up_stops_before_the_arms_on_a_failed_transition(monkeypatch, capsys):
-    with pytest.raises(SystemExit, match="3104.*g1 status"):
+    with pytest.raises(SystemExit, match="3104.*/status"):
         bring_up(monkeypatch, 1, capsys, set_code=3104, mode="gantry")  # no reply: the link
     with pytest.raises(SystemExit, match="refused"):
         bring_up(monkeypatch, 1, capsys, set_code=7001, mode="gantry")  # a service code: the robot refused

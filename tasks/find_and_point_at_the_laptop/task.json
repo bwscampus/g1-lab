@@ -8,5 +8,5 @@
                    "Never touch furniture; stop about 0.8 m from it."],
   "max_decisions": 40,
   "max_time_s": 900,
-  "notes": "Demo 2: the twin starts at the room's origin and the laptop is on the table 2.3 m away, too high to see from there (the model is told none of this), so it has to explore, walk around the table's chairs to its near corner, turn to the laptop and point. --mode standing only (it walks). Needs HF_TOKEN. Twin: g1 run find_and_point_at_the_laptop --sim. Robot: an open laptop on a table across the room, g1 run find_and_point_at_the_laptop --mode standing --view."
+  "notes": "Demo 2: the twin starts at the room's origin and the laptop is on the table 2.3 m away, too high to see from there (the model is told none of this), so it has to explore, walk around the table's chairs to its near corner, turn to the laptop and point. --mode standing only (it walks). Needs HF_TOKEN. Twin: a g1t bench suite listing it (g1-training). Robot: an open laptop on a table across the room, once it is offered in g1 start (\"session\": true), g1 start --mode standing, /camera on, /task find_and_point_at_the_laptop."
 }

@@ -449,7 +449,7 @@ class ShmCamera(Camera):
 
 
 class Viewer:
-    """``g1 run TASK --mode ... --view``: the robot's head camera in a browser, an MJPEG
+    """``g1 run ROUTINE --mode ... --view``: the robot's head camera in a browser, an MJPEG
     server on ``127.0.0.1:port`` (0 = any free port), reading the same latest-only slot as
     the agent on its own threads, so it never touches the control tick. The robot takes
     one WebRTC client, so the live picture has to come out of this process.

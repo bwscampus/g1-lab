@@ -1,9 +1,9 @@
-"""The twin as its own process, on DDS, in real time: what ``g1 run TASK --sim`` talks to.
+"""The twin as its own process, on DDS, in real time: what ``g1 run ROUTINE --sim`` and ``g1 start --sim`` talk to.
 
     g1 twin fetch      # once: the model, the walker and the room's assets (assets/)
     g1 twin status
 
-``g1 run TASK --sim`` starts one (``TwinProcess``) for the task's scene, on the
+``g1 run ROUTINE --sim`` starts one (``TwinProcess``) for the run's scene, on the
 loopback interface and a private DDS domain, runs the robot env's code against it
 exactly as against the G1, and stops it at the end. ``--mode gantry`` hangs it from
 a rope. It always opens the MuJoCo window (under mjpython on macOS); only the tests
@@ -146,7 +146,7 @@ DOMAINS = range(100, 200)      # the twins' private DDS domains (the robot is on
 
 def reserve_domain():
     """A DDS domain no other twin on this machine holds, and the open lock file that holds it
-    (closing it frees the domain). Parallel runs (g1 bench) each get their own domain, and with
+    (closing it frees the domain). Parallel runs (g1t bench) each get their own domain, and with
     it their own camera buffer in shared memory."""
     import fcntl
     import os

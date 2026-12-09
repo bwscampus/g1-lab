@@ -1,7 +1,7 @@
 """The twin in-process: ``RobotEnv`` with its link swapped for the loopback
 (``g1/twin/loopback.py``), stepped in lockstep on sim time. It is the test suite's
 env, not a user command: headless it runs about 30x real time and two runs are
-bit-identical, so ~130 tests run in a few minutes. ``g1 run TASK --sim`` reaches the
+bit-identical, so ~130 tests run in a few minutes. ``g1 run ROUTINE --sim`` reaches the
 same twin over DDS instead (``g1/twin/main.py:TwinProcess``).
 
 Everything the robot code does is the same: the bring-up, the rt/arm_sdk messages,

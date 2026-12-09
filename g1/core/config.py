@@ -129,9 +129,9 @@ AUDIO_METHODS = frozenset({"TtsMaker"})
 # g1 start's live voice (g1/voice/) plays its own voice: the realtime model's audio, never bytes from a
 # reply or a file. Only g1/voice/ calls these (tests/voice/test_voice.py guards it); no tool can.
 VOICE_METHODS = frozenset({"PlayStream", "PlayStop"})
-# The only calls g1 lidar makes on Unitree's SLAM service (slam_operate, g1/envs/link.py:DdsLink.slam):
+# The only calls g1 start's /lidar makes on Unitree's SLAM service (slam_operate, g1/envs/link.py:DdsLink.slam):
 # start mapping (1801), end it and save Unitree's .pcd on the robot (1802), close SLAM (1901). Navigation
-# and relocation are not reachable; services are only read (ServiceList), never switched.
+# and relocation are not reachable; only lidar.SERVICES are ever switched (ServiceSwitch).
 SLAM_METHODS = frozenset({"StartMapping", "EndMapping", "CloseSlam"})
 # What AudioClient.PlayStream plays: raw 16 kHz mono 16-bit little-endian PCM, no header and no
 # rate field (measured 2026-10-30; docs/running-on-the-robot.md). g1/core/sounds.py converts to it.

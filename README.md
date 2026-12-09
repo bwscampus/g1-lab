@@ -10,22 +10,20 @@ the robot listens and you type, and for each thing said it answers or chooses wh
 a routine (our fixed joint motion) or a task. All of it runs on a MuJoCo twin of the robot and on the robot.
 
 ```
-g1 run tpose --sim                   # a routine on the twin, in the MuJoCo window: the robot code, over DDS
-g1 run find_the_mug --sim            # the model searches a room (needs HF_TOKEN)
-g1 run point_at_the_laptop --sim     # demo: beside the table, the waist finds the laptop, the right arm points at it
-g1 run find_and_point_at_the_laptop --sim   # demo: explore the room, walk to the table, point at the laptop
-g1 run sit_in_the_chair --sim        # demo: find a chair, back up to it and sit (the twin does not stand up again)
-g1 run tpose --mode gantry           # the routine on the robot, hanging in a gantry (never walks)
-g1 run find_the_mug --mode standing --view   # the robot on its own feet (may walk); its camera in a browser
 g1 start --mode standing             # the session: it listens, you type (/help); Esc stops a skill, Ctrl-C twice exits
-g1 status                            # read-only: is it the link, or is the robot refusing?
-g1 lidar                             # the head lidar: live 3D view at :8766, map saved per run (robot only)
+g1 start --mode standing --sim       # the same session on the twin, in the MuJoCo window (/task point_at: needs a model key)
+g1 run tpose --sim                   # a routine on the twin, in the MuJoCo window: the robot code, over DDS
+g1 run tpose --mode gantry           # the routine on the robot, hanging in a gantry (never walks); --view: its camera
 g1 twin fetch                        # once: the twin's model, walker and room
-g1 trace compare RUN_A RUN_B         # how far the twin is from the robot on the same task
-g1 limits [guess]                    # every number and default as one table (or only the guesses)
 ```
 
-That is the whole command line. Everything else lives in a file: what to do in the task's
+That is the whole command line. In g1 start, `/task NAME` runs a task, `/move` a built-in, `/status`
+asks whether it is the link or the robot refusing (read-only), `/lidar on` maps with the head lidar
+(a live 3D view at :8766; `off` saves the map), `/help` lists the rest. `g1 run` plays routines only.
+Measuring and training live in [bwscampus/rl-training](https://github.com/bwscampus/rl-training)
+(`g1-training/`: `g1t bench SUITE` runs the demo tasks, find_the_mug, point_at_the_laptop,
+sit_in_the_chair and the rest, on the twin headless; `g1t trace compare RUN_A RUN_B` says how far
+the twin is from the robot); it depends on this repo, never the reverse. Everything else lives in a file: what to do in the task's
 `task.json`, every number and default in `configs/limits.json`, which model is asked in
 `configs/model.json`, and in
 `.env` only what is private to one machine: the model's key and the robot's address and key. `G1_VERBOSE=1` prints every SDK call and a health line a second.
@@ -88,11 +86,10 @@ Put a Hugging Face token in it (`HF_TOKEN=hf_...`; a fine-grained token with "Ma
 Inference Providers", from https://huggingface.co/settings/tokens), or an OpenRouter key
 (`OPENROUTER_API_KEY=sk-or-...`) and set `"provider": "openrouter"` in `configs/model.json`. That
 file holds the provider, a model id for each, `reasoning_effort`, `max_tokens` and `temperature`;
-every other setting is in `configs/limits.json` (`g1 limits` prints them all and the model in use;
-see `docs/vision-model.md`). Then:
+every other setting is in `configs/limits.json` (see `docs/vision-model.md`). Then:
 
 ```
-g1 run find_the_mug --sim            # a whole task on the twin; recorded, no questions asked
+g1 start --mode standing --sim       # then /task point_at: a whole task on the twin; recorded, no questions asked
 ```
 
 ### 3. The robot — control, then the camera
@@ -117,8 +114,8 @@ git clone https://github.com/unitreerobotics/unitree_sdk2_python.git
 cd unitree_sdk2_python && pip install -e .                      # installs cyclonedds==0.10.2 against CYCLONEDDS_HOME
 ```
 
-Check without moving anything: `g1 status` (read-only; prints the LowState rate, the FSM and
-a one-line verdict — `docs/running-on-the-robot.md` says what each means). Then the first
+Check without moving anything: `g1 start --mode standing`, then `/status` (read-only; prints the LowState
+rate, the FSM and a one-line verdict — `docs/running-on-the-robot.md` says what each means). Then the first
 motion, on a robot already standing under its own controller:
 
 ```
@@ -151,7 +148,8 @@ Close the Unitree app (the robot takes one WebRTC client), then the real thing, 
 cannot watch at the same time, so this is the only live picture):
 
 ```
-g1 run find_the_mug --mode standing --view
+g1 run tpose --mode standing --view     # a routine with the camera live
+g1 start --mode standing                # then /camera on, /task point_at laptop
 ```
 
 `docs/running-on-the-robot.md` has the pre-flight for walking, what the two modes do, and
@@ -203,7 +201,7 @@ camera.
 ```
 
 ```
-g1 run find_the_marker --sim         # one run on the twin; on the robot it asks to save it, then the verdict
+g1 start --mode standing --sim       # then /task find_the_marker: one run on the twin (the session's twin places its objects)
 ```
 
 Every run lands under the task's `runs/` with every frame, decision and result and its
@@ -213,7 +211,7 @@ Every run lands under the task's `runs/` with every frame, decision and result a
 
 ```
 g1/
-  cli.py          g1 run | status | twin | trace; run_settings() (what an env reads), run(), safe_return
+  cli.py          g1 start | run | twin; run_settings() (what an env reads), run(), safe_return
   core/           config (joints, limits table, stand pose), limits (every tunable number), action
                   (Action, Obs, Segment, Runnable), poses, images (RGB, Pillow), worker
   tools/          STUDENTS WRITE: one file per tool, found by import; base.py is the contract,
@@ -224,8 +222,8 @@ g1/
   session.py      g1 start's engine: answers, or chooses a built-in, a routine or a task; mode, mic, camera, lidar
   console.py      g1 start's terminal: the input box, status line, / commands; Esc stops, Ctrl-C twice exits
   routines.py     routines: the timeline format, its checks, compiled to the segments tools play
-  lidar.py        the head lidar through Unitree's SLAM: Scan (points + pose), MapAccumulator, write_pcd; g1 lidar
-  lidar_view.py   g1 lidar's live 3D view in a browser
+  lidar.py        the head lidar through Unitree's SLAM: Scan (points + pose), MapAccumulator, write_pcd; g1 start's /lidar
+  lidar_view.py   /lidar's live 3D view in a browser
   camera.py       the robot's head camera over WebRTC (a laptop) or straight from the video hub (on its Jetson); the twin's over shared memory; DirCamera replays frames
   vlm.py          the Hugging Face client
   agent/          agent (settle -> snapshot -> think -> act -> feedback), decider (the model I/O
@@ -241,7 +239,7 @@ tests/            pytest, mirroring g1/; everything runs on the twin in-process
 **Every number is in one file.** Speeds, the ranges the model may ask for, timeouts, settle
 tolerances, the model and its token budget, the robot's bring-up and teardown waits, the twin's
 gains and stand-ins: `configs/limits.json`, each entry with a unit, a note and a `source`
-(`guess` = never verified, review these first). `g1 limits` prints it as one table.
+(`guess` = never verified, review these first).
 `G1_LIMITS=other.json g1 ...` swaps it for a run.
 
 **Ctrl-C is safe.** An interrupted run (Ctrl-C, the task's `max_time_s`, an error) never drops

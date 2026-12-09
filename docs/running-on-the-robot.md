@@ -3,16 +3,17 @@
 ```
 g1 run tpose --mode standing           # a routine, on a robot standing under its own controller
 g1 run tpose --mode gantry             # a robot hanging in a gantry; never walks
-g1 start --mode standing               # the session: it listens, you type, it chooses (below)
-g1 run find_the_mug --mode standing --view   # the model decides; its camera in a browser
+g1 start --mode standing               # the session: it listens, you type, it chooses (below); /task runs a task
+g1 run tpose --mode standing --view    # its camera in a browser while it runs
 ```
 
-Run the task with `--sim` first; the stages are not chained automatically. `--sim` *is* the
+Run anything new with `--sim` first; the stages are not chained automatically. `--sim` *is* the
 robot path: the same `RobotEnv` code, the same DDS, the same mode, against the twin in its own
 process on the loopback interface:
 
 ```
-g1 run find_the_mug --sim --mode standing
+g1 run tpose --sim --mode standing
+g1 start --mode standing --sim         # the session, then /task point_at
 ```
 
 The robot's address comes from `.env`, never a flag: `UNITREE_IFACE` (the laptop's
@@ -21,12 +22,12 @@ interface on the robot's network, or the robot's IP), `UNITREE_ROBOT_IP` (the he
 not on DDS domain 0.
 
 To see how far the twin is from your robot, run the same routine on both (in the gantry, arms
-only) and compare the two run directories:
+only) and compare the two run directories with g1-training's `g1t trace` (bwscampus/rl-training):
 
 ```
 g1 run tpose --mode gantry
 g1 run tpose --sim --mode gantry
-g1 trace compare routines/tpose/runs/<robot run> routines/tpose/runs/<twin run>
+g1t trace compare routines/tpose/runs/<robot run> routines/tpose/runs/<twin run>
 ```
 
 ## Install
@@ -79,7 +80,7 @@ needed there. Run from a laptop over Wi-Fi and watch through a tunnel:
 
 ```
 ssh -L 8765:127.0.0.1:8765 unitree@<the Jetson's Wi-Fi address>
-g1 run point_at_the_laptop --mode gantry --view      # then http://127.0.0.1:8765 on the laptop
+g1 run tpose --mode gantry --view      # then http://127.0.0.1:8765 on the laptop (in g1 start: /camera on)
 ```
 
 ## `--mode` (required, no default)
@@ -199,25 +200,23 @@ tool may call are `WaveHand` and `ShakeHand`, and one FSM: `Sit` (the `sit` tool
 standing` only), sent as `SetFsmId(3)`; after it the agent refuses every walking and onboard tool,
 and the teardown sends `SetFsmId(801)` (sit to stand), waits up to `sit_stand_timeout_s` for a
 standing FSM and returns to 200, or warns that the robot is still seated. Try the sit by hand
-first (`g1 moves fsm sit`, a chair already behind the heels, a spotter, the remote ready)
+first (g1 start --mode standing, `/fsm 3`, a chair already behind the heels, a spotter, the remote ready)
 and time it into `sit_seconds`. Any other FSM, damp, torque and squat are unreachable from a
 tool or a model reply; so are raw audio playback, the volume and the
 LED strip (`AUDIO_METHODS` allows only `TtsMaker`). The joint monitor runs report-only over
 the measured angles (teardown already releases the arms; stopping mid-run is its own risk) and
 `report()` counts tick overruns. With `--sim` the same monitor is strict and a fall fails the run.
 
-## Built-ins: Unitree's stored moves (`g1 moves`)
+## Built-ins: Unitree's stored moves (`/move`, `/fsm`)
 
-The robot carries Unitree's own moves; `g1 moves` lists, checks and plays them, by hand (the
-model never reaches them). What is installed depends on the robot and its firmware, so the robot
+The robot carries Unitree's own moves; g1 start plays the gestures and dances among them (mimic ids
+5xx/6xx, standing mode), typed with `/move` or chosen by the model (confirmed y/N). What is installed depends on the robot and its firmware, so the robot
 is asked every time (`GetMimicMotion`, `GetActionList`); the twin has none.
 
 ```
-g1 moves                       # read-only: the FSM and everything stored, with durations
-g1 moves check bow arm:hug     # read-only: installed or not (exit 1 when one is missing)
-g1 moves fsm walk              # FSM switches along their order, shown and confirmed first
-g1 moves play bow 504 arm:20   # from standing (FSM 200/500/501/801/802), in order, confirmed first
-g1 moves walk 0.5              # also: side 0.3 (left), turn -90 (right); walk mode (501) first, confirmed first
+/skills                        # in g1 start: the built-ins, routines and tasks this mode allows
+/move bow                      # a stored move by id or name; from 200/500/501/801/802 (else via 200), then back
+/fsm                           # the FSMs; /fsm 501 switches now (y/N for 0, 1, 3, 4, 801)
 ```
 
 - **Mimic motions** (whole body): `SetFsmId(550<id>)`, e.g. 516 bow = `SetFsmId(550516)`. Played on our G1: 570, 516, 531-533, 502. The list
@@ -226,48 +225,48 @@ g1 moves walk 0.5              # also: side 0.3 (left), turn -90 (right); walk m
   G1 (2026-11-02): 4xx get up / lie down, 5xx gestures (507-573) and dances (502-506, 574), 6xx dances (601-605).
 - **Arm actions** (upper body, the `arm` service): `ExecuteAction(id)`; 99 releases one that holds
   its last keyframe (they let go after at most 20 s on their own). Some run only in FSM 500/501 or
-  only on some `mode_machine` (the LowState field; ours is 5): the list says so.
+  only on some `mode_machine` (the LowState field; ours is 5): the list says so. g1 start does not
+  offer arm or taught actions (`g1/envs/moves.py` still knows them).
 - **Taught actions** (recorded in the app): `ExecuteCustomAction(name)`, `StopCustomAction`.
 - **FSM order**: 0 -> 1 (damp) -> 4 (locked stand, hanging) -> 501 (walk) or 200; 200 <-> 501;
   200/501 -> 3 (sit) -> 801 -> 200/501. **801 is run mode** (walk-run locomotion in Unitree's FSM table; the
-  sit teardown stands up into it). `g1 moves walk` and `g1 start` walk in limit `walk_fsm`, 501: in 801 and
+  sit teardown stands up into it). Limit `walk_fsm` names our walk mode, 501: in 801 and
   802 SetVelocity returned 0 and the robot did not move (2026-11-03).
-  `g1 moves fsm run` switches to it. Walk mode is **501** on our 29-DoF G1 (3-DoF waist):
+  `/fsm 801` switches to it. Walk mode is **501** on our 29-DoF G1 (3-DoF waist):
   it takes `SetFsmId(500)` with code 0 and stays in 4 (500 is the 1-DoF-waist G1's). Damp drops a
   standing robot, so it is only ever the end of a switch, never a way through (200 -> 4 has no path:
-  use the remote). `g1 moves fsm walk` is 501.
+  use the remote). `/fsm 501` is walk mode.
 - **A move, as measured (2026-11-03)**: 501 -> 550 while it plays -> 802 when it ends; the next move
   plays from 802, so a list chains with no FSM step between. The play waits for the robot to leave
   550, not for the listed duration: the boxing moves (531-533, listed 2.6-3.9 s) hold their last
-  pose and stayed in 550 for about 23 s. 802 -> 501 (`g1 moves fsm walk`) is allowed but not yet tried.
-- Ctrl-C during a move stops it (a mimic motion: back to the FSM it started in; an arm action:
+  pose and stayed in 550 for about 23 s. 802 -> 501 (`/fsm 501`) is allowed but not yet tried.
+- Esc (or Ctrl-C) during a move stops it (a mimic motion: back to the FSM it started in; an arm action:
   release) and that stop finishes. Times: `moves_settle_s`, `moves_overrun_s`, `arm_action_s` (guesses: time them).
 
 Unitree's reference: unitree_sdk2 `include/unitree/robot/g1/loco/g1_loco_client.hpp`
 (GetMimicMotion) and `include/unitree/robot/g1/arm/g1_arm_action_client.hpp`; the G1 sport
 services page, support.unitree.com/home/en/G1_developer/sport_services_interface.
 
-## The lidar (`g1 lidar`)
+## The lidar (`/lidar`)
 
 The head lidar is a Livox MID-360 at `192.168.123.120`. It sends its points and IMU only to the main
 board (`.161:56301`/`:56401`), never to the Jetson or a laptop, so the feed comes from Unitree's onboard
-services: `lidar_driver` and `unitree_slam` (off by default on 2026-11-05). `g1 lidar` and `/lidar on`
-switch on whichever is off (`RobotStateClient.ServiceSwitch`, only these two), wait until the service
+services: `lidar_driver` and `unitree_slam` (off by default on 2026-11-05). g1 start's `/lidar on`
+switches on whichever is off (`RobotStateClient.ServiceSwitch`, only these two), wait until the service
 list (`ServiceList`, status 0 = running) shows both running (at most `lidar_service_start_s`), and at the
-end switch off the ones they switched on, so the robot is left as it was found. A service already on
+end switches off the ones it switched on, so the robot is left as it was found. A service already on
 stays on.
 
-`g1 lidar` then starts a mapping session on Unitree's SLAM (`slam_operate` 1801,
+`/lidar on` then starts a mapping session on Unitree's SLAM (`slam_operate` 1801,
 `slam_type` indoor) and reads `rt/unitree/slam_mapping/points` (PointCloud2, frame `map`, ~1,000 points
-a scan at 10 Hz) with the pose from `rt/unitree/slam_mapping/odom`. It maps until Ctrl-C (at most
-`lidar_max_s`), printing a line a second (frame, points, rate, bounds, pose, yaw, map size; the first
-scan also prints the cloud's fields), then always ends the session (Ctrl-C, a `kill` and a dropped
+a scan at 10 Hz) with the pose from `rt/unitree/slam_mapping/odom`. It maps until `/lidar off`
+or the session ends, then always ends the mapping session (`/lidar off`, quitting, a `kill` and a dropped
 ssh all end it the same way; the teardown can't be cut short) (1802; Unitree's own map lands on
 the main board, which has no ssh, so it is out of reach), closes SLAM (1901) and saves **our map as
 `runs/lidar/<time>/map.pcd`** (5 cm voxels, map frame). SLAM's origin is the MID-360's IMU at the start,
 X forward, Z up: on the gantry the floor is at about z -1.3 m.
 
-**The live view.** While it maps, `g1 lidar` serves a 3D view at `http://127.0.0.1:8766`
+**The live view.** While it maps, `/lidar` serves a 3D view at `http://127.0.0.1:8766`
 (`lidar_view_port`; the URL is printed), like the camera's `--view`: the map dimmed and the latest scan
 bright, both coloured by height above the floor, a 1 m floor grid, and the robot as a red dot with a
 heading line. Drag to orbit, shift- or right-drag to pan, the wheel to zoom; Top, 3D, Follow robot,
@@ -276,7 +275,7 @@ watch from a laptop over Wi-Fi:
 
 ```
 ssh -L 8766:127.0.0.1:8766 unitree@<the Jetson's Wi-Fi address>
-cd ~/g1-lab && g1 lidar                  # then open http://127.0.0.1:8766 on the laptop; Ctrl-C ends it
+cd ~/g1-lab && g1 start --mode gantry   # then /lidar on, open http://127.0.0.1:8766 on the laptop; /lidar off saves the map
 scp unitree@<the Jetson>:g1-lab/runs/lidar/<time>/map.pcd .    # open in CloudCompare or Open3D
 ```
 
@@ -341,7 +340,7 @@ For each thing said or typed the model (`configs/model.json`) makes one choice:
 * `say`: an answer (spoken with `TtsMaker`, English voice: `tts_speaker_id` 1), and nothing else;
 * `remember`: a fact kept in `knowledge/MEMORY.md` (or one forgotten), with a short line said;
 * `move`: a **built-in**, standing mode only: a stored gesture or dance (ids 5xx/6xx, never a get-up or
-  lie-down). The session never walks: asked to, it says it stays where it is (`g1 moves walk` still walks);
+  lie-down). The session never walks: asked to, it says it stays where it is;
 * `play_routine`: a **routine** from `routines/`; `run_task`: a **task** from `tasks/`, with the camera;
 * `see`: asked what it sees (or anything it needs its eyes for), it takes the head camera's newest frame
   (switching the camera on first if it is off) and, with `/lidar on`, the nearest thing in each of 8 directions
@@ -370,7 +369,7 @@ directly, without the model and without the question:
 | `/camera on\|off` | the head camera, live at `http://127.0.0.1:8765` (`ssh -L 8765:...` from a laptop); tasks reuse it |
 | `/lidar on\|off` | switches the lidar services on if needed, SLAM mapping and its live 3D view at `:8766`; off (and exit) saves `runs/lidar/<time>/map.pcd` and switches off the services it switched on |
 | `/memory` · `/soul` | what the robot remembers (the newest of `knowledge/MEMORY.md`) · who it is (`knowledge/SOUL.md`) |
-| `/status` · `/stop` · `/help` · `/exit` | the `g1 status` probe; Esc; the list; exit |
+| `/status` · `/stop` · `/help` · `/exit` | the read-only probe (link ok / robot refuses / no link, below); Esc; the list; exit |
 
 A routine or task runs through `g1 run`'s own path in the session's mode (in the FSM it finds), sharing the session's
 microphone and camera, kept as `_unreviewed` (no questions mid-session; label it later). A task's
@@ -404,7 +403,7 @@ process for the whole session (`TwinProcess`, its MuJoCo window; closing the win
 and every client the session opens (moves and FSM, speaker, microphone, camera, `/status`, the live
 voice, each routine and task) on its loopback interface and private DDS domain. It is the robot's
 code down to the DDS calls, so **if a session works with `--sim` and not on the robot, look at the link
-and the robot's own services** (`g1 status`), not at our code. `UNITREE_IFACE` is not read.
+and the robot's own services** (`/status`), not at our code. `UNITREE_IFACE` is not read.
 
 | | real | stand-in |
 |---|---|---|
@@ -461,10 +460,10 @@ it is the link or the robot's own state, below.
 | requests fail fast with a service code, LowState keeps streaming | the sport service **refuses**: a protection state (after a fall, a joint fault) or another controller owns the FSM (the app, the remote's mode) | close the app, check the remote, clear the fault (often a power cycle) |
 | requests time out (3104) or cannot be sent (3102), and LowState stops | the **link** is gone: wrong or flapping interface, WiFi vs Ethernet, the robot's services restarted, a leftover DDS participant from a process that was killed hard | fix the interface/subnet (`192.168.123.x`), restart the run, restart the robot's services |
 
-`g1 status` tells them apart without touching the robot:
+g1 start's `/status` tells them apart; the probe itself touches nothing (the session's start asks before its bring-up):
 
 ```
-g1 status                          # read-only: no arm_sdk, no FSM change; UNITREE_IFACE from .env
+/status                            # read-only: no arm_sdk, no FSM change; UNITREE_IFACE from .env
 lowstate: 1491 messages in 3s on en7 = 497/s, newest 2 ms old, joint0 q -0.012, battery 81%
 rpc:      GetFsmId -> 0 (ok) in 0.004s, FSM 200 (main operation)
 verdict:  link ok, FSM 200 (main operation)

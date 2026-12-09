@@ -1,13 +1,14 @@
 # Writing a task
 
 A task is a folder under `tasks/` with a `task.json` and no code: an **instruction** the model
-reads, the tools doing the moving, one at a time. `g1 run` runs it, and `g1 start` can choose it (or you, with `/routine` or `/task`).
+reads, the tools doing the moving, one at a time. `g1 start` runs it: the model may choose it, or you call it with `/task`
+(`g1 run` plays routines only).
 A fixed motion with no model in it is a **routine** (`docs/writing-a-routine.md`), not a task.
 
 ```
 mkdir tasks/find_the_marker && $EDITOR tasks/find_the_marker/task.json
-g1 run find_the_marker --sim                  # on the twin
-g1 run find_the_marker --mode standing        # on the robot
+g1 start --mode standing --sim               # on the twin, then: /task find_the_marker
+g1 start --mode standing                     # on the robot, then: /task find_the_marker
 ```
 
 ## task.json
@@ -28,12 +29,12 @@ g1 run find_the_marker --mode standing        # on the robot
 | key | meaning |
 |---|---|
 | `instruction` | what the model is asked to do, one sentence (needs `HF_TOKEN`). |
-| `fill` | slots the instruction names as `{name}`: `{"object": {"note": "what to point at, as the person named it", "default": "laptop"}}`. g1 start fills them from the request (the model's `run_task` arguments, or `/task point_at water bottle`) and refuses the task without them; `g1 run` uses each `default`, so a `success` is scored on the default. Every `{name}` must be declared and every slot named. |
+| `fill` | slots the instruction names as `{name}`: `{"object": {"note": "what to point at, as the person named it", "default": "laptop"}}`. g1 start fills them from the request (the model's `run_task` arguments, or `/task point_at water bottle`) and refuses the task without them; a run without them (`g1t bench`) uses each `default`, so a `success` is scored on the default. Every `{name}` must be declared and every slot named. |
 | `walks` | `false`: the base is never driven in this task, in any mode: no `move`, `walk_forward`, `turn` or `sit` (the legs only balance under Unitree's controller), so it looks around with the waist and works with the arms. Default `true` (walking where the mode allows it). |
 | `turns_waist` | `false`: the waist is locked straight and stiff for the whole run: every arm_sdk message holds waist yaw, roll and pitch at 0 with `waist_lock_kp`/`waist_lock_kd`, whatever a tool sends, and `look`, `point_to` and `arm_path` are not offered (the agent refuses them too). It sees and points only the way it faces (`point`). For tasks where turning the torso could tip the robot (`point_at`). Default `true`. |
 | `tilts_waist` | `false`: the waist's roll and pitch (tilting the torso side to side, forward and back) are held at 0 for the whole run, and the whole waist is stiff (`waist_lock_kp`/`waist_lock_kd`), in every arm_sdk message. Yaw still turns (`look`, `point_to`). Tilting the torso tipped the robot. Default `true`. `point_at` uses it. |
-| `session` | `false` keeps the task out of g1 start (its menu, `/skills`, the model's tools): one not yet tried on the robot. `g1 run` and `g1 bench` still run it. Default `true`. |
-| `modes` | required: the `--mode`s it runs in. `["standing"]` when it walks or sits (it commands the legs); `["gantry", "standing"]` when the arms and waist are enough (in gantry the legs are never commanded, so the walking tools are not offered). `g1 run` and `g1 start` refuse any other mode. |
+| `session` | `false` keeps the task out of g1 start (its menu, `/skills`, the model's tools): one not yet tried on the robot. Only a `g1t bench` suite runs it (g1-training). Default `true`. |
+| `modes` | required: the `--mode`s it runs in. `["standing"]` when it walks or sits (it commands the legs); `["gantry", "standing"]` when the arms and waist are enough (in gantry the legs are never commanded, so the walking tools are not offered). `g1 start` refuses any other mode. |
 | `scene`, `objects` | the twin's room (`g1 twin fetch` once) and what to put in it: `name@x,y[,z]` (`mug`, `marker`, `cracker_box`, `mustard`, `pencil`, `chair`, `laptop`; chair and laptop face the start). z defaults to the floor; the table's top is at z = 0.77 (its centre is x 2.2, y −1.5, 1.2 × 0.7 m), so `laptop@1.75,-1.5,0.77` stands on it. The room spans x −2..4, y −3..3. Ignored on the robot. |
 | `start` | the twin only: where the robot starts, `[x, y, yaw_deg]` in the room (default the origin facing +x). Never sent to the model. |
 | `safety_notes` | rules for the robot's behaviour in this task ("do not walk", "never touch furniture"), added to the system prompt. Never claims about the world (where a chair or wall is): the model knows only what the robot can sense, and such a claim is false wherever the room differs. The same holds for `instruction`: a goal, never where its target is ("find a free-standing chair", not "the chair 1.5 m ahead"). World facts for people go in `notes`; `tests/agent/test_what_the_model_knows.py` fails a task whose text says where something is. |
@@ -49,16 +50,15 @@ g1 run find_the_marker --mode standing        # on the robot
 `tasks/<name>/runs/<ts>_<env>_<...>/` (`<env>`: `sim` or `robot`) and one line in
 `tasks/<name>/results.jsonl`. Every run has `summary.json` (which run, how it ended, usage,
 health), `config.json` (the task, settings, limits and a restorable code snapshot) and `trace.npz`
-(every tick commanded and measured, for `g1 trace`). An instruction run also has one
+(every tick commanded and measured, for g1-training's `g1t trace`). An instruction run also has one
 `step_NNNN.json` + `.png` per query to the model: the frame, the query and response as sent and
 received, the action and its result. See `docs/architecture.md`, "The record".
 
 A run on the twin (`--sim`) asks nothing: it is kept, and its outcome is the twin's verdict when the
 task has `success`; otherwise `unreviewed`.
 `summary.json` keeps the model's own conclusion (`model_outcome`) and `false_done` (it said done, the
-twin disagreed). To measure a task, run it repeatedly: `g1 bench SUITE` (below). A run on the robot asks `Save this run? [y / n]`
-first; no deletes it (no folder, no `results.jsonl` line), yes asks
-`Task result [s success / f failed]` and the run is labelled with your answer.
+twin disagreed). To measure a task, run it repeatedly: `g1t bench SUITE` (below). A run on the robot from g1 start
+is kept `unreviewed` (no questions mid-session); label it afterwards (`g1.agent.task.label_run`).
 
 ## Demos: what earlier runs teach the next
 
@@ -81,27 +81,16 @@ promote("tasks/point_at_the_laptop/runs/20261030-074440_sim_find-the-laptop-by-t
   base pose, no twin verdict or criteria, no `success`, and not the done summary or hindsight.
 * Each run's `config.json` records which demos it was shown (`demos.ids`) and their text; its step
   files show one `{"type": "demos"}` marker where they were.
-* Measure a demo's worth with `g1 bench`, `demos_max` 0 against 2, with a varied `start`, so a
+* Measure a demo's worth with `g1t bench`, `demos_max` 0 against 2, with a varied `start`, so a
   demo of the same room cannot simply be replayed.
 
-## Measuring a task: `g1 bench`
+## Measuring a task: `g1t bench`
 
-A suite is `suites/<name>/suite.json`: `{"tasks": ["point_at_the_laptop"], "repeat": 10}`.
-`g1 bench <name>` runs every task `repeat` times on the twin, headless, in one process (the same
-code, model and limits for every run), and prints one table, also saved as
-`suites/<name>/runs/<ts>/report.json` with every run's row:
-
-* the task: success as the twin judged it, false `done`s, decisions, time, the best pointing error,
-  how far the feet moved;
-* the execution: falls, forbidden contacts, unsettled results, joint violations;
-* the infrastructure: failed model calls, runs with degraded timing, runs it spoiled (the model's
-  provider gave up, quota, no frame, a loaded machine). Those are not counted in the success rate;
-* the cost: input tokens (cached part apart), output tokens (reasoning part apart), and the cost
-  in USD where the provider reports it (OpenRouter does), summed over every run.
-
-Runs go several at once, each in a fresh process with its own twin, DDS domain and log
-(`suites/<name>/runs/<ts>/run_NN_<task>.log`): as many as free memory (`bench_run_mb` each) and the
-performance cores (one kept free) allow, at most `bench_parallel_max`. The first line says how many and why.
+Measuring lives in g1-training ([bwscampus/rl-training](https://github.com/bwscampus/rl-training),
+folder `g1-training/`), which depends on this repo: `g1t bench SUITE` runs a suite's tasks `repeat`
+times on the twin, headless, several at once, and prints one table (success as the twin judged it,
+execution and infrastructure failures apart, tokens and cost). Suites and the `bench_*` limits live
+there; see its README.
 
 Give a task `success` before benchmarking it; without it its runs stay `unreviewed`.
 
@@ -115,7 +104,7 @@ Give a task `success` before benchmarking it; without it its runs stay `unreview
   table more than about 1.5 m away: write rules that make it look ("look back before walking
   backward", "walk closer to inspect things on furniture"), not where things are. In the twin,
   a `start` beside the furniture sets up a task without telling the model anything.
-* Run it with `--sim` (the MuJoCo window shows it), then on the robot (`--view` for its
+* Run it with `g1 start --sim` (the MuJoCo window shows it), then on the robot (`/camera on` for its
   camera) only after reading `docs/running-on-the-robot.md`. `--mode gantry` never walks.
 * The tools the model gets are the same in every task (`g1/tools/`), plus `play_routine` for the
   upper-body routines. If the task needs a motion the menu lacks, that is a tool or a routine to

@@ -2,7 +2,7 @@
 
 ``g1 run`` NAME is a routine under routines/ (a fixed motion, no model) or its path; a task (an
 ``instruction`` the vision model works through) runs from g1 start's /task. ``--mode standing`` lets the base walk; ``gantry`` never does.
-Every other number and default is in configs/limits.json (``g1 limits``), configs/model.json (which
+Every other number and default is in configs/limits.json, configs/model.json (which
 model, how it is asked) or the task's task.json; .env holds only what is private to this machine
 (the token, the robot's address and key). ``G1_VERBOSE=1`` prints every SDK call and a health line a second.
 """
@@ -151,7 +151,7 @@ def _start_view(env: Env, program: Runnable):
 
 
 # --------------------------------------------------------------------------
-# g1 run TASK
+# g1 run ROUTINE (and g1 start's runs)
 # --------------------------------------------------------------------------
 
 def run_settings(task: Optional[dict] = None, *, sim: bool = False, mode: Optional[str] = None,
@@ -209,7 +209,7 @@ def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
              headless: bool = False, program: Optional[Runnable] = None, ask: bool = True,
              settings: Optional[dict] = None, twin=None) -> tuple[int, Optional[Path]]:
     """``run_task``, also returning the run's folder (None if it was not kept). ``headless``:
-    the twin without its window (g1 bench). ``program``: play this instead of the task's own (a
+    the twin without its window (g1t bench). ``program``: play this instead of the task's own (a
     test's chain; ``task`` then only names and places the records). ``ask``: after a robot run,
     ask whether to keep it and the verdict (talk runs keep it unreviewed). ``settings``: extra env
     settings (talk shares its microphone). ``twin``: a twin already running (g1 start --sim's, with

@@ -664,7 +664,7 @@ def build_agent(task: dict, *, env_name: str, can_walk: bool, has_loco: bool, ru
     """The agent for a task with an instruction: the vision model (configs/model.json), the menu
     this env allows, the scene's and the task's safety notes, recorded under ``runs``; ``config``
     is the run's setup (``task.run_config``), completed here with the model, tools and prompt.
-    It asks nothing at the end: ``g1 run`` asks, on the robot only (save it? then the verdict)."""
+    It asks nothing at the end: ``cli.run_once`` asks, on the robot only (save it? then the verdict)."""
     from g1.agent.demos import load_demos
     demos = load_demos(task, env_name, AGENT_SETTINGS["demos_max"])
     decider = VLMDecider.from_env(demos=demos)
