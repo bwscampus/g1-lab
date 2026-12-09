@@ -175,6 +175,19 @@ def test_g1_has_its_commands_and_run_three_flags(capsys):
     assert "--tools" not in text and "--headless" not in text
 
 
+def test_every_command_is_in_the_help_and_answers_its_own(capsys):
+    from g1.cli import COMMANDS
+    main(["--help"])
+    text = capsys.readouterr().out
+    for name, command in COMMANDS.items():
+        assert all(line in text for line in command.usage) and command.help in text
+        try:
+            code = main([name, "--help"])
+        except SystemExit as gone:
+            code = gone.code
+        assert code == 0 and f"g1 {name}" in capsys.readouterr().out
+
+
 def test_the_robot_needs_a_mode_and_view_is_the_robots_camera(capsys):
     with pytest.raises(SystemExit, match="needs --mode"):
         main(["run", "tpose"])                                        # before anything touches the network
