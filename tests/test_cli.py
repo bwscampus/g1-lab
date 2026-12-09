@@ -161,11 +161,12 @@ def test_g1_has_its_commands_and_run_three_flags(capsys):
     out = (main([]), capsys.readouterr().out)
     assert out[0] == 0 and "g1 run NAME --sim" in out[1] and "g1 start --mode" in out[1]
     from g1.cli import COMMANDS
-    assert sorted(COMMANDS) == ["bench", "run", "start", "trace", "twin"]
+    assert sorted(COMMANDS) == ["run", "start", "twin"]
     with pytest.raises(SystemExit):
         main(["fly"])
     assert "unknown command" in capsys.readouterr().err
-    for gone in ("task", "tools", "camera", "decide", "episode", "demo", "scene", "new", "moves", "lidar", "status", "limits"):
+    for gone in ("task", "tools", "camera", "decide", "episode", "demo", "scene", "new", "moves", "lidar", "status", "limits",
+                 "bench", "trace"):
         with pytest.raises(SystemExit):
             main([gone])
     with pytest.raises(SystemExit):

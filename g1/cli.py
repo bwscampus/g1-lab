@@ -378,12 +378,7 @@ COMMANDS = {
                    "one routine on the robot (--view: its camera in a browser), or on the twin with --sim; "
                    "tasks run from g1 start's /task",
                    "g1.cli:run_main"),
-    "bench": Command(("g1 bench SUITE",),
-                     "a suite of tasks on the twin, headless, repeated, scored by the twin; one table (suites/)",
-                     "g1.bench:main"),
     "twin": Command(("g1 twin fetch | status",), "the twin's model, walker and room assets", "g1.twin.main:main"),
-    "trace": Command(("g1 trace compare RUN_A RUN_B | show RUN",),
-                     "how far the twin is from the robot on the same task or routine", "g1.envs.trace:main"),
 }
 
 
