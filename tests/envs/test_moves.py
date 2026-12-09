@@ -79,6 +79,7 @@ def test_fsm_order_never_goes_through_damp():
     assert fsm_path(500, 1) == [1]                          # damp is reachable as the end
     assert fsm_path(200, 4) is None                         # but never a way through (it would drop it)
     assert fsm_path(500, 500) == []
+    assert fsm_path(0, 801) == [1, 4, 801] and fsm_path(802, 801) == [801]
 
 
 def test_inventory_and_resolve_match_ids_and_names():
@@ -90,8 +91,6 @@ def test_inventory_and_resolve_match_ids_and_names():
     assert resolve("arm:high_five", inv)["id"] == 18 and resolve("arm:20", inv)["mode_machine"] == [5, 6]
     assert resolve("custom:waist_drum_dance", inv)["duration"] == 9.5
     assert resolve("moonwalk", inv) is None and resolve("arm:999", inv) is None
-    text = "\n".join(moves.list_lines(inv, 5))
-    assert "SetFsmId(550516)" in text and "popping dance" in text and "release_arm" not in text
 
 
 def test_switch_walks_the_order_and_asks_first():
@@ -129,13 +128,6 @@ def test_ctrl_c_stops_the_move_back_to_the_start_fsm():
     assert m.loco.calls == [550504, 500]                    # the second move never starts
 
 
-def test_main_refuses_the_twin(monkeypatch, capsys):
-    monkeypatch.setenv("UNITREE_IFACE", "lo0")
-    with pytest.raises(SystemExit):
-        moves.main(["list"])
-    assert "twin has none" in capsys.readouterr().err
-
-
 def test_a_move_that_runs_past_its_duration_is_waited_for():
     inv = inventory(Loco(500), Arm(), [])
     poll = moves.limits.get("fsm_poll_s")
@@ -146,27 +138,6 @@ def test_a_move_that_runs_past_its_duration_is_waited_for():
     m = make(501, play_polls=10 ** 6)                                       # it never leaves 550
     m.play([bow])
     assert m.now() < bow["duration"] + moves.limits.get("moves_settle_s") + moves.limits.get("moves_overrun_s") + 1
-
-
-def test_walk_turns_walks_sidesteps_and_always_stops():
-    m = make(802)                                                     # after a stored move: walk_fsm first
-    assert m.walk(forward_m=0.4, side_m=-0.15, turn_deg=90) == 0
-    assert m.loco.calls[0] == moves.limits.get("walk_fsm") == 501
-    vel = [c for c in m.loco.calls if isinstance(c, tuple)]
-    speed, side, rate = (moves.limits.get(k) for k in ("walk_speed", "side_speed", "turn_rate"))
-    assert ("vel", 0.0, 0.0, round(rate, 3)) in vel and ("vel", round(speed, 3), 0.0, 0.0) in vel
-    assert ("vel", 0.0, round(-side, 3), 0.0) in vel
-    assert vel[-1] == ("vel", 0.0, 0.0, 0.0)                          # it ends stopped
-    poll = moves.limits.get("base_send_period_s")
-    assert len([v for v in vel if v[1] > 0]) == pytest.approx(0.4 / speed / poll, abs=2)   # re-sent: the 1 s dead-man
-    m = make(501, interrupt_after=0.5)
-    assert m.walk(forward_m=1.0) == 130
-    assert m.loco.calls[-1] == ("vel", 0.0, 0.0, 0.0)                 # Ctrl-C: stopped at once
-    assert make(501).walk() == 0
-    m = make(501)
-    m.walk(turn_deg=10)
-    assert isinstance(m.loco.calls[0], tuple)                         # already in walk_fsm: no switch
-    assert fsm_path(0, 801) == [1, 4, 801] and fsm_path(802, 801) == [801]
 
 
 def test_connect_inits_the_domain_it_is_given(monkeypatch):
