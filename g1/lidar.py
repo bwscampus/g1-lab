@@ -12,24 +12,19 @@ calls it may make are ``config.SLAM_METHODS``.
 The format for a 3D map is ``Scan``: ``points`` (N, 4) float32 ``x, y, z, intensity`` in metres,
 ``pose`` (4, 4) map<-body at the scan's time, and ``map_points()`` in the map frame either way.
 ``MapAccumulator`` voxel-downsamples scans into one cloud; ``write_pcd`` saves it for Open3D, PCL or
-CloudCompare. Every ``g1 lidar`` session saves its map as ``runs/lidar/<time>/map.pcd`` and serves a
+CloudCompare. Every session saves its map as ``runs/lidar/<time>/map.pcd`` and serves a
 live 3D view in a browser (``g1/lidar_view.py``), as ``--view`` does for the camera.
 
 PointCloud2's ``data`` reaches Python as a sequence of ~0.5 MB a scan; decoded next to rt/lowstate it
 would starve the run for the GIL (the WebRTC camera on the Jetson did), so ``SlamLidar`` subscribes in
 a child process that sends numpy bytes back, and the parent keeps a latest-only slot.
-
-  g1 lidar      switch the services on if needed, start mapping, serve the live view and print a line a second until
-                Ctrl-C (or lidar_max_s), then end mapping and save runs/lidar/<time>/map.pcd
 """
 from __future__ import annotations
 
-import argparse
 import json
 import math
 import multiprocessing as mp
 import os
-import signal
 import threading
 import time
 from collections import deque
@@ -300,7 +295,7 @@ class SlamLidar:
             self.thread = None
 
 
-# -- g1 lidar ---------------------------------------------------------------------------
+# -- mapping ----------------------------------------------------------------------------
 
 def slam_call(slam, name: str, *args, log: list, verbose: bool) -> tuple[int, object]:
     """One SLAM call, allow-listed (``config.SLAM_METHODS``) and through ``sdk.call``."""
@@ -382,31 +377,6 @@ def scan_line(scan: Scan, rate: float, now: float) -> str:
             + ("" if scan.map_frame else "  (no odometry yet)"))
 
 
-def stop_like_ctrl_c() -> dict:
-    """SIGINT, SIGTERM and SIGHUP all end the session as Ctrl-C does (end mapping, close SLAM, save the
-    map): a dropped ssh (SIGHUP) or a kill (SIGTERM) must not leave SLAM mapping and the map unsaved,
-    and a shell that started us in the background had set SIGINT to ignored. Returns the old handlers.
-    Main thread only (a no-op elsewhere). It fires once: a second signal before the teardown's shield
-    is up (``timeout`` signals the process and then its whole group) is ignored, never a second
-    KeyboardInterrupt into the teardown."""
-    fired = []
-
-    def handler(signum, frame):
-        if fired:
-            return
-        fired.append(signum)
-        raise KeyboardInterrupt
-    old = {}
-    for sig in (signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", None)):
-        if sig is None:
-            continue
-        try:
-            old[sig] = signal.signal(sig, handler)
-        except ValueError:                       # not the main thread
-            pass
-    return old
-
-
 def save_map(acc: MapAccumulator, runs: Path) -> Optional[Path]:
     """``runs/<time>/map.pcd``: the session's map in the map frame (nothing when it is empty)."""
     if not len(acc.points()):
@@ -421,8 +391,8 @@ class LidarUnavailable(RuntimeError):
 
 
 class LidarSession:
-    """One SLAM mapping session with its live view and map, started and stopped (``g1 lidar``,
-    ``g1 start``'s ``/lidar on|off``). ``start`` switches on the services that are off and waits for
+    """One SLAM mapping session with its live view and map, started and stopped (``g1 start``'s
+    ``/lidar on|off``). ``start`` switches on the services that are off and waits for
     them, starts mapping and the feed, serves the view and accumulates the map on a thread; ``stop``
     ends mapping, closes SLAM, saves ``runs/<time>/map.pcd`` and switches off the services ``start``
     switched on. The caller shields ``stop`` (it must run to the end)."""
@@ -566,59 +536,3 @@ class LidarSession:
             shown = self.saved.relative_to(limits.ROOT) if self.saved.is_relative_to(limits.ROOT) else self.saved
             print(f"lidar: map saved: {shown} ({len(self.acc.points())} points; open it in CloudCompare or Open3D)")
         return self.saved
-
-
-def lidar_main(argv: list[str], link=None, lidar_cls=SlamLidar, runs: Optional[Path] = None) -> int:
-    from g1.envs.base import shield_sigint
-    from g1.envs.link import DdsLink, dds_domain, is_loopback
-    from g1.vlm import load_dotenv
-    load_dotenv()
-    p = argparse.ArgumentParser(prog="g1 lidar", description=(
-        "the head lidar through Unitree's SLAM: switches lidar_driver and unitree_slam on if they are off "
-        "(and off again at the end), starts mapping, serves the live 3D view at http://127.0.0.1:<lidar_view_port> and prints a line a "
-        f"second until Ctrl-C (at most lidar_max_s, {limits.get('lidar_max_s'):g} s), then ends mapping, closes "
-        "SLAM and saves the map as runs/lidar/<time>/map.pcd. Robot only."))
-    p.parse_args(argv)
-    iface = os.environ.get("UNITREE_IFACE")
-    if not iface:
-        p.error("set UNITREE_IFACE=<iface or IP> in .env")
-    if is_loopback(iface):
-        p.error("g1 lidar is the robot's lidar; the twin has none (UNITREE_IFACE is loopback)")
-    verbose = os.environ.get("G1_VERBOSE", "") not in ("", "0")
-    link = link or DdsLink()
-    domain = dds_domain(iface)
-    try:
-        link.init(domain, iface)
-    except ImportError as e:
-        p.error(f"unitree_sdk2py is not installed ({e})")
-    session = LidarSession(link, iface, domain, lidar_cls=lidar_cls, runs=runs, verbose=verbose)
-    previous = stop_like_ctrl_c()
-    rc = 0
-    try:
-        session.start()
-        print(f"lidar: mapping until Ctrl-C (at most {limits.get('lidar_max_s'):g} s)")
-        t_start = time.monotonic()
-        while time.monotonic() - t_start < limits.get("lidar_max_s"):
-            time.sleep(0.05)
-    except LidarUnavailable as e:
-        print(f"lidar: {e}")
-        rc = 1
-    except (TimeoutError, ConnectionError) as e:
-        print(e)
-        rc = 1
-    except KeyboardInterrupt:
-        print("\nlidar: stopping (Ctrl-C, SIGTERM or SIGHUP); ending mapping and saving the map")
-    finally:
-        note = "ending mapping, closing SLAM and saving the map; this finishes on its own"
-        for sig in previous:                     # SIGTERM/SIGHUP too: the teardown is never cut short
-            if sig != signal.SIGINT:
-                signal.signal(sig, lambda signum, frame: print(f"\n{note}", flush=True))
-        with shield_sigint(note):
-            session.stop()
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
-    if not session.log:
-        return rc
-    failed = [e for e in session.log if e["code"] != 0 and not e.get("retried")]
-    print(f"sdk: {len(session.log)} call(s), {len(failed)} failed")
-    return rc or (1 if failed else 0)

@@ -874,24 +874,8 @@ def probe(iface: str, seconds: float = limits.get("status_probe_s"), verbose: bo
     return out
 
 
-def status_main(argv: list[str]) -> int:
-    from g1.vlm import load_dotenv
-    load_dotenv()
-    p = argparse.ArgumentParser(prog="g1 status", description="is the robot reachable, and what state is it in? "
-                                "Read-only: no arm_sdk, no FSM change. The interface is UNITREE_IFACE (.env).")
-    p.parse_args(argv)
-    iface = os.environ.get("UNITREE_IFACE")
-    if not iface:
-        p.error("set UNITREE_IFACE=<iface or IP> in .env")
-    try:
-        return status_report(iface)
-    except ImportError as e:
-        p.error(f"unitree_sdk2py is not installed ({e})")
-
-
 def status_report(iface: str, domain: Optional[int] = None) -> int:
-    """Probe and print the three lines (g1 status; g1 start's /status, on the twin's iface and domain
-    with --sim)."""
+    """Probe and print the three lines (g1 start's /status, on the twin's iface and domain with --sim)."""
     seconds = limits.get("status_probe_s")
     out = probe(iface, seconds, os.environ.get("G1_VERBOSE", "") not in ("", "0"), domain=domain)
     ls = out["lowstate"]

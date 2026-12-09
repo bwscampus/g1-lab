@@ -367,31 +367,10 @@ COMMANDS = {
     "bench": Command(("g1 bench SUITE",),
                      "a suite of tasks on the twin, headless, repeated, scored by the twin; one table (suites/)",
                      "g1.bench:main"),
-    "status": Command(("g1 status",), "is the robot reachable and what state is it in (read-only)",
-                      "g1.envs.robot:status_main"),
-    "moves": Command(("g1 moves [list] | check | play MOVE... | fsm TARGET | walk|side|turn N",),
-                     "Unitree's built-ins stored on the robot: list, check, play; FSM switches in their order; "
-                     "short walks", "g1.envs.moves:main"),
-    "lidar": Command(("g1 lidar",),
-                     "the head lidar through Unitree's SLAM: a live 3D view until Ctrl-C, the map saved (robot only)",
-                     "g1.lidar:lidar_main"),
     "twin": Command(("g1 twin fetch | status",), "the twin's model, walker and room assets", "g1.twin.main:main"),
     "trace": Command(("g1 trace compare RUN_A RUN_B | show RUN",),
                      "how far the twin is from the robot on the same task or routine", "g1.envs.trace:main"),
-    "limits": Command(("g1 limits [SOURCE]",),
-                      "every limit and default in configs/limits.json as one table (or one source: g1 limits guess), "
-                      "and the model configs/model.json selects", "g1.cli:limits_main"),
 }
-
-
-def limits_main(argv: list[str]) -> int:
-    code = limits.main(argv)
-    if code == 0:
-        from g1 import vlm
-        print(f"model: {vlm.DEFAULT_MODEL} on {vlm.PROVIDER}, reasoning_effort {vlm.REASONING_EFFORT}, "
-              f"max_tokens {vlm.MAX_TOKENS}, temperature {vlm.TEMPERATURE:g} (from {vlm.MODEL_PATH})")
-        print("agent: " + ", ".join(f"{k} {v:g}" for k, v in vlm.AGENT_SETTINGS.items()))
-    return code
 
 
 def usage() -> str:

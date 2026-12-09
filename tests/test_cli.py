@@ -161,11 +161,11 @@ def test_g1_has_its_commands_and_run_three_flags(capsys):
     out = (main([]), capsys.readouterr().out)
     assert out[0] == 0 and "g1 run NAME --sim" in out[1] and "g1 start --mode" in out[1]
     from g1.cli import COMMANDS
-    assert sorted(COMMANDS) == ["bench", "lidar", "limits", "moves", "run", "start", "status", "trace", "twin"]
+    assert sorted(COMMANDS) == ["bench", "run", "start", "trace", "twin"]
     with pytest.raises(SystemExit):
         main(["fly"])
     assert "unknown command" in capsys.readouterr().err
-    for gone in ("task", "tools", "camera", "decide", "episode", "demo", "scene", "new"):
+    for gone in ("task", "tools", "camera", "decide", "episode", "demo", "scene", "new", "moves", "lidar", "status", "limits"):
         with pytest.raises(SystemExit):
             main([gone])
     with pytest.raises(SystemExit):
@@ -360,17 +360,6 @@ def test_label_run_marks_an_agent_record(tmp_path):
     assert out.name == "20261019-120000_robot_find-it_success" and not run.exists()
     summary = json.loads((out / "summary.json").read_text())
     assert summary["outcome"] == "success" and summary["outcome_source"] == "human" and summary["run"] == out.name
-
-
-def test_g1_limits_prints_every_limit_as_one_table(capsys):
-    from g1.core import limits
-    assert main(["limits"]) == 0
-    out = capsys.readouterr().out
-    assert all(name in out for name in limits.NAMES) and f"{len(limits.NAMES)} limits" in out
-    assert main(["limits", "guess"]) == 0
-    out = capsys.readouterr().out
-    assert "with source 'guess'" in out and "control_dt_s" not in out            # control_dt_s is a robot fact
-    assert main(["limits", "vibes"]) == 2
 
 
 def test_a_task_that_never_walks_gets_no_base_tools_even_standing(tmp_path, monkeypatch):
