@@ -333,10 +333,15 @@ def run_main(argv: list[str]) -> int:
         routines.find(args.routine)
     except routines.RoutineError as missing:
         try:
-            find(args.routine)
+            folder = find(args.routine)
         except ValueError:
             p.error(f"{missing}; tasks: {', '.join(task_names())} ({TASK_HINT})")
-        p.error(f"{args.routine!r} is a task: {TASK_HINT}, then /task {Path(args.routine).name}")
+        from g1.session import task_menu
+        from g1.agent.task import ROOT as TASKS_ROOT
+        if folder.resolve() == (TASKS_ROOT / "tasks" / folder.name).resolve() and folder.name in task_menu():
+            p.error(f"{args.routine!r} is a task: {TASK_HINT}, then /task {folder.name}")
+        p.error(f"{args.routine!r} is a task g1 start does not offer (its task.json says \"session\": false, "
+                "or it is not under tasks/): it runs only in a bench suite on the twin")
     try:
         spec = routines.run_spec(args.routine)
     except routines.RoutineError as bad:
