@@ -539,15 +539,7 @@ def start_main(argv: list[str]) -> int:
             p.error("UNITREE_IFACE is loopback: for the twin, use g1 start --sim")
     with ExitStack() as stack:
         try:
-            print(f"g1 start: {a.mode} mode; model {model.model if model else 'none'}; "
-                  f"{len(menu)} built-in moves, {len(session.routines)} routines, {len(session.tasks)} tasks. "
-                  "The mic is off: /mic on" + (f" connects the voice ({session.voice_label()})" if session.wants_live
-                                                else "") + ". /help")
-            moves.confirm = lambda question: True    # the session asks (start, /mode); FSM switches follow its yes
-            if session.start():
-                session.run()
-            else:
-                print("not started")
+            session, banner, twin = open_session(a.mode, sim=a.sim, stack=stack, iface=iface)
         except SystemExit as e:
             print(e)
             return 1
