@@ -1283,7 +1283,10 @@ class Session:
         elif word == "resume":
             lesson.paused = False
         elif word in ("next", "back", "repeat"):
-            {"next": lesson.next_section, "back": lesson.back, "repeat": lesson.repeat}[word]()
+            if word == "next" and self._lesson_wait == "hold":
+                lesson.advance()                     # past the [wait]: on from there (the next section when it ends one)
+            else:
+                {"next": lesson.next_section, "back": lesson.back, "repeat": lesson.repeat}[word]()
             lesson.paused = False
             speaking = self.live and getattr(self.voice, "speaking", False)
             self._lesson_wait, self._lesson_advance = ("gap" if speaking else None), False
@@ -1311,6 +1314,8 @@ class Session:
         if self.mic is not None and self.mic_on and not self.live and self.mic.since(self._seq):
             self._lesson_touch()                     # someone is talking (not yet answered)
             return
+        if self._lesson_wait == "hold":
+            return                                   # a [wait]: only next goes on
         if self._lesson_wait is not None:
             need = limits.get("lesson_wait_s" if self._lesson_wait == "room" else "lesson_gap_s")
             if self.now() - self._lesson_since < need:
@@ -1342,6 +1347,8 @@ class Session:
                     self._busy(f"lesson {lesson.script.name} {lesson.section + 1} (Esc pauses)", lambda: self.speak(step.text))
             elif step.kind == "pause":
                 print("lesson: waiting for questions (next goes on)")
+            elif step.kind == "wait":
+                print("lesson: waiting for you: next goes on")
             elif step.kind == "move":
                 self.run_skill("move", step.text, heard=f"[lesson {lesson.script.name}] move {step.text}")
             elif step.kind == "routine":
@@ -1349,7 +1356,7 @@ class Session:
         except KeyboardInterrupt:
             self.counts["stopped"] += 1
         self._lesson_touch()
-        self._lesson_wait = {"say": "reading", "ask": "reading", "pause": "room"}.get(step.kind, "gap")
+        self._lesson_wait = {"say": "reading", "ask": "reading", "pause": "room", "wait": "hold"}.get(step.kind, "gap")
         self._lesson_advance, self._lesson_then_room = True, step.kind == "ask"
         if self.counts["stopped"] > stopped and self.lesson is lesson:     # Esc: the lesson waits for resume
             lesson.paused = True
