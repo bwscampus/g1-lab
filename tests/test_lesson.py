@@ -341,3 +341,13 @@ def test_gpt_live_gets_long_instructions_in_pieces_none_dropped():
     got = pieces(text, CONTENT_MAX_CHARS)
     assert len(got) > 1 and all(len(p) <= CONTENT_MAX_CHARS for p in got)
     assert " ".join(got).split() == text.split()
+
+
+def test_gpt_live_gets_the_lesson_once_and_then_only_where_it_is(tmp_path, monkeypatch):
+    s, v = live_lesson(tmp_path, monkeypatch)
+    s.handle(Command("chat", text="next"))
+    s.handle(Command("chat", text="next"))
+    sent = [m[1] for m in v.sent if m[0] == "instruct"]
+    assert len(sent) == 3 and "You are teaching a lesson now" in sent[0]
+    assert all("You are teaching" not in m and "Notes" not in m for m in sent[1:])
+    assert sent[2].startswith("Lesson update") and "section 3 of 3, 'Bye'" in sent[2]

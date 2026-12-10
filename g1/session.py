@@ -955,8 +955,11 @@ class Session:
         """New instructions and tools for the live voice (the mode changed, a memory was kept)."""
         if self.live and not self.duplex:            # gpt-live's backend reads the mode and memory each time
             self.voice.update(live_prompt(self.knowledge) + self._lesson_prompt(), self.live_tools())
-        elif self.duplex and self.lesson is not None:
-            self.voice.instruct(self._lesson_prompt(LESSON_VOICE).strip())
+        elif self.duplex and self.lesson is not None:         # appended (GPT-Live keeps every instruction): only where it is
+            lesson = self.lesson
+            self.voice.instruct(f"Lesson update (it replaces any earlier lesson position): now section {lesson.section + 1} "
+                                f"of {len(lesson.script.sections)}, {lesson.current_section.title!r}:\n"
+                                f"{lesson.current_section.text()}")
 
     def _voice_event(self, msg: tuple) -> None:
         """From the voice's reader thread: onto the session's queue, handled on the main thread in order."""
@@ -1246,7 +1249,10 @@ class Session:
         print(f"lesson {script.name}: {script.title}, {len(script.sections)} sections, from {section or 1}. "
               "Type next, back, repeat, pause, resume or stop; Esc pauses; /lesson shows where it is")
         self._remember(f"/lesson {name}" + (f" {section}" if section else ""), f"[lesson {script.name} started: {lesson.where()}]")
-        self.refresh_voice()
+        if self.duplex:
+            self.voice.instruct(self._lesson_prompt(LESSON_VOICE).strip())     # once a lesson: the rules and the outline
+        else:
+            self.refresh_voice()
 
     def end_lesson(self, why: str) -> None:
         lesson, self.lesson, self._lesson_wait = self.lesson, None, None
