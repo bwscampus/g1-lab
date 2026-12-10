@@ -360,6 +360,7 @@ directly, without the model and without the question:
 | `/skills` | the built-ins, routines and tasks this mode allows; typing one it leaves out says why it is refused |
 | `/routine NAME` · `/task NAME [WHAT]` | run one now; WHAT fills the task's slot (`/task point_at water bottle`). The session shows only tasks without `"session": false`: `point_at`, which finds the object, points, and keeps pointing (re-aiming after each short listen) until you say or type "stop" (Esc stops at once) |
 | `/move ID\|NAME` · `/say TEXT` | a built-in move now · the robot says it |
+| `/lesson [NAME [N]]` | teach `lessons/NAME/lesson.md` (from section N): read a part at a time, questions answered in between; type or say next, back, repeat, pause, resume, stop; Esc pauses. Not a skill: the model only talks while it runs, and nothing moves the base (`lessons/README.md`) |
 | `/mode gantry\|standing` | switch mode: it asks you to confirm it is hanging / standing; refused while the robot is in an FSM the new mode blocks. Never changes the FSM |
 | `/fsm` | every FSM with its name and what it is, which the mode blocks, and `>` where the robot is |
 | `/fsm ID` | `SetFsmId(ID)` now, outside the usual order, and print the FSM the robot reaches (y/N first for 0, 1, 3, 4, 801); refused for an FSM the mode blocks |

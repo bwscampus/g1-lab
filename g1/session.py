@@ -168,6 +168,42 @@ as above, fast. Your say goes back to the voice, which says it in its own words;
 voice is told what happened."""
 
 
+# Added to every prompt while a lesson runs (/lesson, g1/lesson.py): the script is read by the host, the model only
+# answers what is said in between, and nothing moves on the model's choice (its tools are say, lesson and ignore).
+LESSON_RULES = """
+
+# You are teaching a lesson now
+You are giving a lesson from a script your teacher wrote (below); who the class is comes from its notes and from
+who you are. Your host reads the script aloud for you a part at a time and runs its cues: never read or recite the script
+yourself and never run ahead of it. When someone interrupts (a question, a comment, an answer to a question you asked),
+answer briefly: one or two short sentences, in simple words your class knows, warm and encouraging; stay on the
+lesson's topic and gently steer back to it. After you answer, the lesson goes on by itself from where it stopped.
+Call lesson only when your teacher asks to move on, go back, hear a part again, pause, resume or stop the lesson.
+During the lesson you only talk: you cannot move, dance, point, look or search; if asked, say kindly that you stay
+still while you teach."""
+
+# GPT-Live's part while a lesson runs: it answers in between itself and hands the lesson's controls to the backend.
+LESSON_VOICE = LESSON_RULES + """
+When your host tells you to read part of your lesson, read exactly those words. When your teacher says next, back,
+repeat, pause, resume or stop about the lesson, delegate it."""
+
+LESSON_TOOLS = ("say", "lesson", "ignore")
+
+
+def lesson_tools() -> list[dict]:
+    """The model's tools while a lesson runs: say, lesson (its controls) and ignore; nothing that moves."""
+    from g1.lesson import CONTROLS
+    say, *_, ignore = tools({})
+    return [say, {"type": "function", "function": {
+        "name": "lesson", "description": "Control the lesson when your teacher asks: next (the next section), back "
+                                         "(the previous section), repeat (this section again), pause, resume, stop "
+                                         "(end the lesson).",
+        "parameters": {"type": "object", "properties": {
+            "action": {"type": "string", "enum": list(CONTROLS), "description": "what to do"},
+            "say": {"type": "string", "description": "optional: a very short line first"}},
+            "required": ["action"]}}}, ignore]
+
+
 def system_prompt(knowledge=None, mechanics: str = MECHANICS) -> str:
     """The rules (``MECHANICS``, or ``LIVE_MECHANICS`` for the live voice), then SOUL.md and MEMORY.md (read
     now, so edits count at once) when there is a knowledge base."""
@@ -446,6 +482,11 @@ class Session:
         self._capture: Optional[list] = None        # a live tool call runs: what it would say goes back to the model
         self._live_user = ""                        # the last thing the live voice heard (for the history and log)
         self._live_used = True                      # ... already paired with a reply or a tool call
+        self.lesson = None                          # /lesson: the lesson being taught (g1/lesson.py Lesson), or None
+        self._lesson_wait: Optional[str] = None     # reading (a part being said) | gap (after a cue or an answer) | room (questions)
+        self._lesson_then_room = False              # an [ask]: once its question is read, wait for answers
+        self._lesson_advance = True                 # when the wait ends: on to the next step (False: run it again)
+        self._lesson_since = 0.0                    # the last time anyone spoke (the waits count from it)
 
     # -- what may run ------------------------------------------------------------------------------
     def why_not(self, kind: str, name: str = "", *, fsm: bool = True) -> Optional[str]:
@@ -506,6 +547,8 @@ class Session:
         return self.camera is not None or self.camera_factory is not None
 
     def model_tools(self, *, look_up: bool = True, see: bool = True) -> list[dict]:
+        if self.lesson is not None:
+            return lesson_tools()
         routines, tasks = self.offered()
         return tools(self.menu, routines, tasks, builtins=self.mode == "standing",
                      look_up=look_up and self.can_look_up(), see=see and self.can_see())
@@ -665,6 +708,13 @@ class Session:
     def chat(self, text: str, source: str = "typed") -> None:
         """``text`` as if said: the model chooses, and its choice runs."""
         self.counts["heard" if source == "heard" else "typed"] += 1
+        if self.lesson is not None:
+            from g1.lesson import control_word
+            word = control_word(text)
+            if word is not None:
+                self.lesson_control(word, text)
+                return
+            self._lesson_heard()
         if self.live and self._delegation is None:  # typed: answered aloud by the live voice, like speech
             if self.duplex:
                 self._heard_buf += " " + text
@@ -676,7 +726,7 @@ class Session:
             print("no model (configs/model.json and its key in .env): chat is off; call skills directly (/skills)")
             return
         self._refresh_fsm()                          # what may run (the tools offered) depends on it
-        system = system_prompt(self.knowledge) + (DELEGATED if self._delegation is not None else "")
+        system = system_prompt(self.knowledge) + (DELEGATED if self._delegation is not None else "") + self._lesson_prompt()
         messages = ([{"role": "system", "content": system}]
                     + self.history[-2 * int(limits.get("talk_history_turns")):]
                     + [{"role": "user", "content": text}])
@@ -693,10 +743,24 @@ class Session:
             return
         print(f"  ({call.name} after {self.now() - t0:.1f} s)")
         self._act(text, call.name, args, messages)
+        self._lesson_heard()
 
     def _act(self, text: str, name: str, args: dict, messages: Optional[list] = None) -> None:
         """Run the model's one choice ``name(args)`` for ``text``. ``messages``: the request it answered
         (a look_up asks again from them; None: no second look-up)."""
+        if self.lesson is not None and name not in LESSON_TOOLS:      # nothing moves on the model's choice mid-lesson
+            self.counts["ignored"] += 1
+            print(f"  (ignored: {name} is not offered during a lesson)")
+            self._log(text, f"ignored ({name}: not during a lesson)")
+            return
+        if name == "lesson" and self.lesson is not None:
+            if str(args.get("say") or "").strip():
+                self._remember(text, str(args["say"]))
+                self.speak(str(args["say"]))
+            from g1.lesson import CONTROLS
+            if args.get("action") in CONTROLS:
+                self.lesson_control(str(args["action"]), text)
+            return
         if name == "see" and messages is not None and self.can_see():
             self._see(text, str(args.get("say") or ""), messages)
             return
@@ -872,6 +936,7 @@ class Session:
             return False
         self._refresh_fsm()
         prompt = (duplex_prompt if self.voice_engine == "gpt-live" else live_prompt)(self.knowledge, self.history)
+        prompt += self._lesson_prompt(LESSON_VOICE if self.voice_engine == "gpt-live" else LESSON_RULES)
         try:
             self.voice = self.voice_factory(prompt, self.live_tools(), self._voice_event, muted=not self.mic_on,
                                             speaker_on=self.speaker_on, settings=dict(self.voice_settings))
@@ -889,18 +954,28 @@ class Session:
     def refresh_voice(self) -> None:
         """New instructions and tools for the live voice (the mode changed, a memory was kept)."""
         if self.live and not self.duplex:            # gpt-live's backend reads the mode and memory each time
-            self.voice.update(live_prompt(self.knowledge), self.live_tools())
+            self.voice.update(live_prompt(self.knowledge) + self._lesson_prompt(), self.live_tools())
+        elif self.duplex and self.lesson is not None:         # appended (GPT-Live keeps every instruction): only where it is
+            lesson = self.lesson
+            self.voice.instruct(f"Lesson update (it replaces any earlier lesson position): now section {lesson.section + 1} "
+                                f"of {len(lesson.script.sections)}, {lesson.current_section.title!r}:\n"
+                                f"{lesson.current_section.text()}\n{lesson.at()}")
 
     def _voice_event(self, msg: tuple) -> None:
         """From the voice's reader thread: onto the session's queue, handled on the main thread in order."""
         self.events.put(Command("voice", data=tuple(msg)))
 
     def stop_speech(self) -> bool:
-        """Esc with nothing running: the live voice stops talking now (True when it was)."""
+        """Esc with nothing running: the live voice stops talking now and a lesson pauses (True when either was);
+        from the terminal's thread, so the lesson's pause is queued for the main thread."""
+        stopped = False
         if self.live and getattr(self.voice, "speaking", False):
             self.voice.stop()
-            return True
-        return False
+            stopped = True
+        if self.lesson is not None and not self.lesson.paused:
+            self.events.put(Command("lesson_control", ["esc"]))
+            stopped = True
+        return stopped
 
     def _on_voice(self, data: tuple) -> None:
         kind = data[0] if data else ""
@@ -910,9 +985,11 @@ class Session:
             self.counts["heard"] += 1
             self._live_user, self._live_used = data[1], False
             print(f"\nheard: {data[1]}")
+            self._lesson_heard()
         elif kind == "robot_said":
             self.counts["said"] += 1
             print(f"robot: {data[1]}")
+            self._lesson_touch()
             heard = "" if self._live_used else self._live_user
             self._live_used = True
             self._source = "voice"
@@ -924,10 +1001,12 @@ class Session:
             if self._said_buf.strip() and (start is None or self._said_from is None or start >= self._said_from):
                 self._flush_talk()                     # someone speaks after the voice did: that exchange is over
             self._heard_buf += data[1]                 # (words from before the voice began belong to its question)
+            self._lesson_heard()
         elif kind == "robot_delta":
             if not self._said_buf.strip():
                 self._said_from = data[2] if len(data) > 2 else None
             self._said_buf += data[1]
+            self._lesson_touch()
         elif kind == "delegation":
             self._delegated(str(data[1]))
         elif kind == "sdk_call":
@@ -1090,6 +1169,193 @@ class Session:
         from g1.vlm import image_part
         return "[the image follows]", (line, image_part(frame.image)["image_url"]["url"])
 
+    # -- a lesson (/lesson, g1/lesson.py) -----------------------------------------------------------------
+    def _lesson_prompt(self, rules: str = LESSON_RULES) -> str:
+        """The lesson's part of a prompt ("" with none running): the rules and where the lesson is."""
+        return "" if self.lesson is None else f"{rules}\n\n{self.lesson.context()}"
+
+    def _lesson_touch(self) -> None:
+        """Someone (or the robot) spoke: the lesson's waits count from now."""
+        self._lesson_since = self.now()
+
+    def _lesson_heard(self) -> None:
+        """Someone spoke during a lesson: a part being read is read again once the room is quiet (it was talked
+        over), and a wait for questions ends soon after they are answered."""
+        if self.lesson is None:
+            return
+        self._lesson_touch()
+        if self._lesson_wait == "reading" and self.live:
+            self._lesson_advance = False             # talked over: read it again
+        elif self._lesson_wait == "room":
+            self._lesson_wait, self._lesson_then_room = "gap", False
+
+    def lesson_lines(self) -> list[str]:
+        """``/lesson`` alone: the lessons there are and where the one running is."""
+        from g1.lesson import lesson_names
+        names = lesson_names()
+        lines = [f"lessons: {', '.join(names) or 'none'} (lessons/<name>/lesson.md; /lesson NAME [SECTION])"]
+        if self.lesson is not None:
+            lines.append(f"now: {self.lesson.where()}")
+            lines += [f"  {'>' if i == self.lesson.section else ' '} {i + 1}. {s.title}"
+                      for i, s in enumerate(self.lesson.script.sections)]
+            lines.append("controls: next, back, repeat, pause, resume, stop (typed or said); Esc pauses")
+        return lines
+
+    def _lesson_problems(self, script) -> tuple[list[str], list[str]]:
+        """What would stop the script (errors) and the cues that will be skipped in this mode (warnings)."""
+        errors, warnings = [], []
+        for cue in script.cues("routine"):
+            r = self.routines.get(cue.text)
+            if r is None:
+                errors.append(f"line {cue.line}: no routine {cue.text!r} (upper-body routines: "
+                              f"{', '.join(self.routines) or 'none'})")
+            elif r.uses_base:
+                errors.append(f"line {cue.line}: routine {cue.text} moves the base: never in a lesson")
+            elif self.mode not in r.modes:
+                warnings.append(f"line {cue.line}: routine {cue.text} runs in {' and '.join(r.modes)} mode only: skipped")
+        for cue in script.cues("move"):
+            if self.mode != "standing":
+                warnings.append(f"line {cue.line}: [move: {cue.text}] needs standing mode: skipped")
+            elif self.resolve_move(cue.text) is None:
+                warnings.append(f"line {cue.line}: no built-in move {cue.text!r} on this robot (/skills lists them): skipped")
+        return errors, warnings
+
+    def start_lesson(self, name: str, section: Optional[int] = None) -> None:
+        """``/lesson NAME [SECTION]``: read the script afresh and teach it from SECTION (1: the start). Moves nothing
+        itself: its cues run as typed skills do; the model only talks while it runs."""
+        from g1.lesson import Lesson, LessonError, load
+        if not name:
+            for line in self.lesson_lines():
+                print(line)
+            return
+        try:
+            script = load(name)
+            lesson = Lesson(script, (section or 1) - 1)
+        except (LessonError, OSError) as e:
+            print(f"lesson: {e}")
+            return
+        errors, warnings = self._lesson_problems(script)
+        if errors:
+            print(f"lesson {script.name} not started ({script.path}):")
+            for e in errors:
+                print(f"  {e}")
+            return
+        if self.lesson is not None:
+            print(f"lesson {self.lesson.script.name} ended for {script.name}")
+        for w in warnings:
+            print(f"lesson: {w}")
+        self.lesson, self._lesson_wait, self._lesson_advance, self._lesson_then_room = lesson, None, True, False
+        self._lesson_touch()
+        print(f"lesson {script.name}: {script.title}, {len(script.sections)} sections, from {section or 1}. "
+              "Type next, back, repeat, pause, resume or stop; Esc pauses; /lesson shows where it is")
+        self._remember(f"/lesson {name}" + (f" {section}" if section else ""), f"[lesson {script.name} started: {lesson.where()}]")
+        if self.duplex:
+            self.voice.instruct(self._lesson_prompt(LESSON_VOICE).strip())     # once a lesson: the rules and the outline
+        else:
+            self.refresh_voice()
+
+    def end_lesson(self, why: str) -> None:
+        lesson, self.lesson, self._lesson_wait = self.lesson, None, None
+        if lesson is None:
+            return
+        print(f"lesson {lesson.script.name} {why}" + ("" if why == "finished" else
+              f" at section {lesson.section + 1}: /lesson {lesson.script.name} {lesson.section + 1} goes on from there"))
+        self._log(f"/lesson {lesson.script.name}", f"[lesson {why}]")
+        if self.live and not self.duplex:
+            self.refresh_voice()
+        elif self.duplex:
+            self.voice.instruct("The lesson is over: no more parts will be read. Talk with the people as usual.")
+
+    def lesson_control(self, word: str, heard: str = "") -> None:
+        """next, back, repeat, pause, resume, stop (typed, said, or the model's lesson call); esc: Esc's pause."""
+        lesson = self.lesson
+        if lesson is None:
+            print("no lesson running: /lesson NAME")
+            return
+        print(f"lesson: {word}")
+        if word == "stop":
+            self.end_lesson("stopped")
+            return
+        if word in ("pause", "esc"):
+            lesson.paused = True
+            if word == "esc" and self._lesson_wait == "reading" and self.live:
+                self._lesson_advance = False         # the voice was cut off: read it again on resume
+        elif word == "resume":
+            lesson.paused = False
+        elif word in ("next", "back", "repeat"):
+            {"next": lesson.next_section, "back": lesson.back, "repeat": lesson.repeat}[word]()
+            lesson.paused = False
+            speaking = self.live and getattr(self.voice, "speaking", False)
+            self._lesson_wait, self._lesson_advance = ("gap" if speaking else None), False
+            self._lesson_then_room = False
+            if lesson.done:
+                self.end_lesson("finished")
+                return
+            self.refresh_voice()
+        self._lesson_touch()
+        print(f"  {lesson.where()}" + (": resume (or next, back, repeat, stop) goes on" if lesson.paused else ""))
+        self._log(heard or word, f"[lesson {word}: {lesson.where()}]")
+
+    def lesson_tick(self) -> None:
+        """Between events: the lesson's next step once its wait is over (the robot quiet, the room quiet long
+        enough). One step at a time, so what is said or typed is handled in between."""
+        lesson = self.lesson
+        if lesson is None or lesson.paused or self.busy.is_set():
+            return
+        if self.live and getattr(self.voice, "speaking", False):
+            self._lesson_touch()
+            return
+        if (self.mic is not None and getattr(self.mic, "speaking", False)
+                and self.now() - self._lesson_since < limits.get("talk_speech_timeout_s")):
+            return                                   # the robot's speaker reports playing (bounded: a lost quiet)
+        if self.mic is not None and self.mic_on and not self.live and self.mic.since(self._seq):
+            self._lesson_touch()                     # someone is talking (not yet answered)
+            return
+        if self._lesson_wait is not None:
+            need = limits.get("lesson_wait_s" if self._lesson_wait == "room" else "lesson_gap_s")
+            if self.now() - self._lesson_since < need:
+                return
+            if self._lesson_wait == "reading" and self._lesson_advance and self._lesson_then_room:
+                self._lesson_wait, self._lesson_then_room = "room", False     # the question is out: wait for answers
+                return
+            advance, before = self._lesson_advance, lesson.section
+            self._lesson_wait, self._lesson_advance, self._lesson_then_room = None, True, False
+            if advance:
+                lesson.advance()
+                if lesson.done:
+                    self.end_lesson("finished")
+                    return
+                if lesson.section != before:
+                    print(f"lesson: {lesson.where()}")
+                    self.refresh_voice()
+        self._lesson_step(lesson, lesson.current())
+
+    def _lesson_step(self, lesson, step) -> None:
+        stopped = self.counts["stopped"]
+        try:
+            if step.kind in ("say", "ask"):
+                self._log("", f"[lesson] {step.text}")
+                if self.live:
+                    print(f"robot (lesson): {step.text}")
+                    self.voice.read(step.text)
+                else:
+                    self._busy(f"lesson {lesson.script.name} {lesson.section + 1} (Esc pauses)", lambda: self.speak(step.text))
+            elif step.kind == "pause":
+                print("lesson: waiting for questions (next goes on)")
+            elif step.kind == "move":
+                self.run_skill("move", step.text, heard=f"[lesson {lesson.script.name}] move {step.text}")
+            elif step.kind == "routine":
+                self.run_skill("routine", step.text, heard=f"[lesson {lesson.script.name}] routine {step.text}", quiet=True)
+        except KeyboardInterrupt:
+            self.counts["stopped"] += 1
+        self._lesson_touch()
+        self._lesson_wait = {"say": "reading", "ask": "reading", "pause": "room"}.get(step.kind, "gap")
+        self._lesson_advance, self._lesson_then_room = True, step.kind == "ask"
+        if self.counts["stopped"] > stopped and self.lesson is lesson:     # Esc: the lesson waits for resume
+            lesson.paused = True
+            self._lesson_advance = step.kind not in ("say", "ask")
+            print(f"lesson paused (Esc): {lesson.where()}; resume, next, back, repeat or stop")
+
     # -- running a skill ------------------------------------------------------------------------------
     def _busy(self, what: str, action: Callable[[], object]) -> object:
         """``action`` as the running skill (Esc stops it); the live voice does not listen meanwhile."""
@@ -1122,7 +1388,7 @@ class Session:
         return True
 
     def run_skill(self, kind: str, name: str, *, heard: str = "", say: str = "", chosen_by: str = "user",
-                  fill: Optional[dict] = None) -> None:
+                  fill: Optional[dict] = None, quiet: bool = False) -> None:
         """One skill, the one way: checked against the mode, confirmed when the model chose a move,
         routine or task, run, and its result said. ``fill``: a task's slots (what to point at); each must be given."""
         heard = heard or (f"/{kind} {name} " + " ".join((fill or {}).values())).strip()
@@ -1167,9 +1433,11 @@ class Session:
             finally:
                 self._return_to(caller)                  # a stored move ends in 802: back where it was called from
             return
-        self._run_on_robot(kind, name, heard, say, chosen_by, fill or {})
+        self._run_on_robot(kind, name, heard, say, chosen_by, fill or {}, quiet)
 
-    def _run_on_robot(self, kind: str, name: str, heard: str, say: str, chosen_by: str, fill: dict) -> None:
+    def _run_on_robot(self, kind: str, name: str, heard: str, say: str, chosen_by: str, fill: dict,
+                      quiet: bool = False) -> None:
+        """``quiet``: nothing said after it (a lesson's cue: the lesson goes on)."""
         label = name + (f" ({', '.join(fill.values())})" if fill else "")
         instruction = ""
         if kind == "task":
@@ -1203,7 +1471,8 @@ class Session:
             self.counts["errors"] += 1
             print(f"{kind} {label} failed: {e}")
             self._remember(heard, f"[{kind} {label}: could not run]")
-            self.speak(f"Sorry, I could not do the {name} {kind}.")
+            if not quiet:
+                self.speak(f"Sorry, I could not do the {name} {kind}.")
             return
         finally:
             self.listening_task = ""
@@ -1214,6 +1483,8 @@ class Session:
             self._stopped(f"{kind} {label}")
         outcome = "stopped" if result.get("stopped") else (result.get("outcome") or "unknown")
         self._remember(heard, f"[{kind} {label}: {outcome}]")
+        if quiet:
+            return
         if result.get("stopped"):
             self.speak("I stopped.")
         elif kind == "task" and result.get("summary"):
@@ -1523,6 +1794,10 @@ class Session:
             self.run_skill(n, name, fill={k: cmd.text for k in slots} if slots else None)
         elif n == "move":
             self.run_skill("move", " ".join(a))
+        elif n == "lesson":
+            self.start_lesson(a[0] if a else "", int(a[1]) if len(a) > 1 else None)
+        elif n == "lesson_control":
+            self.lesson_control(a[0] if a else "")
         elif n == "say":
             self.speak(cmd.text)
         elif n == "save":
@@ -1559,6 +1834,8 @@ class Session:
                         cmd = Command("heard", text=said) if said else None
                     if cmd is not None:
                         self.handle(cmd)
+                    elif self.lesson is not None:
+                        self.lesson_tick()
                 except KeyboardInterrupt:           # a stop between skills: nothing to stop
                     pass
         finally:

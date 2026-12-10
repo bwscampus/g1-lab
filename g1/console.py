@@ -12,6 +12,7 @@ call things directly:
     /routine NAME · /task NAME  run one now (no y/N: you asked for it)
     /move ID|NAME               a built-in move now (standing mode)
     /say TEXT                   the robot says it
+    /lesson [NAME [SECTION]]    teach lessons/NAME/lesson.md (from SECTION); none: the lessons and where it is
     /mode gantry|standing       switch mode (y/N); never changes the FSM (gantry allows 0, 1, 4, 200; standing all but 0, 1)
     /fsm [ID]                   list the FSMs, or switch to one now if the mode allows it
     /mic on|off · /speaker on|off · /camera on|off · /lidar on|off
@@ -51,6 +52,7 @@ COMMANDS: dict[str, tuple[str, str]] = {
     "task": ("/task NAME [WHAT]", "run a task now (WHAT fills its slot: /task point_at water bottle)"),
     "move": ("/move ID|NAME", "play a built-in move now (standing)"),
     "say": ("/say TEXT", "the robot says it"),
+    "lesson": ("/lesson [NAME [SECTION]]", "teach a lesson from lessons/NAME/lesson.md (from SECTION); then type next, back, repeat, pause, resume, stop; none: list"),
     "mode": ("/mode gantry|standing", "switch mode (y/N); never changes the FSM. gantry allows FSM 0, 1, 4, 200; standing all but 0, 1"),
     "mic": ("/mic on|off", "listen or not: on connects the live voice, off disconnects it (nothing heard; the speaker free)"),
     "speaker": ("/speaker on|off", "say replies out loud, or only here (tasks' say too)"),
@@ -106,6 +108,9 @@ def parse(line: str) -> Command:
         if not args:
             raise ParseError(f"usage: {usage}")
         args = [" ".join(args)]
+    elif name == "lesson":
+        if len(args) > 2 or (len(args) == 2 and not (args[1].isdigit() and int(args[1]) > 0)):
+            raise ParseError(f"usage: {usage} (SECTION: a number from 1)")
     elif name == "fsm":
         if len(args) > 1 or (args and not args[0].isdigit()):
             raise ParseError(f"usage: {usage} (a number, e.g. /fsm 200; no number lists them)")
@@ -286,6 +291,9 @@ def completions(console: Console, text: str) -> list[tuple[str, str]]:
         options = {n: t.instruction for n, t in s.tasks.items() if s.why_not("task", n, fsm=False) is None}
     elif head == "move":
         options = {m["name"]: f"built-in {mid}" for mid, m in s.menu.items() if s.why_not("move", str(mid), fsm=False) is None}
+    elif head == "lesson":
+        from g1.lesson import lesson_names
+        options = {n: "lesson" for n in lesson_names()}
     elif head == "voice":
         options = s.voice_choices()
     elif head in CHOICES:

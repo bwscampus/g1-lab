@@ -63,6 +63,25 @@ def append(kind: str, delegation_id, content: str) -> dict:
             "content": content}
 
 
+def pieces(text: str, size: int) -> list[str]:
+    """``text`` in pieces of at most ``size`` characters, cut at line ends (else at a space), nothing dropped."""
+    out, cur = [], ""
+    for line in text.splitlines():
+        while len(line) > size:
+            cut = line.rfind(" ", 0, size) if " " in line[:size] else size
+            cut = cut if cut > 0 else size
+            out, cur = (out + [cur] if cur else out), ""
+            out.append(line[:cut])
+            line = line[cut:].lstrip()
+        if cur and len(cur) + 1 + len(line) > size:
+            out.append(cur)
+            cur = ""
+        cur = f"{cur}\n{line}" if cur else line
+    if cur.strip():
+        out.append(cur)
+    return [p for p in out if p.strip()]
+
+
 class DuplexCore:
     """The voice process's logic for GPT-Live: its events and the parent's messages in; websocket events,
     our voice (``player``) and messages to the parent out. Same player and gate as ``LiveCore``."""
@@ -135,6 +154,12 @@ class DuplexCore:
                                                       f"you: {msg[1]}"))
         elif kind == "say":
             self.ws_send(append("instructions", None, f"Say this now, in your own words: {msg[1]}"))
+        elif kind == "read":
+            self.ws_send(append("instructions", None, f"Read this part of your lesson aloud now, word for word, adding "
+                                                      f"nothing before or after it: {msg[1]}"))
+        elif kind == "instruct":
+            for piece in pieces(msg[1], CONTENT_MAX_CHARS):
+                self.ws_send(append("instructions", None, piece))
         elif kind in ("commentary", "thinking"):
             self.ws_send(append(kind, msg[1], msg[2]))
         elif kind == "stop":

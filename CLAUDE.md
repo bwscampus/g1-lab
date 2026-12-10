@@ -51,7 +51,8 @@ g1 start --mode standing|gantry [--sim]   # the main entry point: one interactiv
                                      # (the live voice: GPT-Live on the raw mic, Sol deciding; else rt/audio_msg) and you type:
                                      # plain text is chat (as if said); the model answers or
                                      # chooses a built-in (5xx/6xx move; standing only; it never walks), a routine or a task
-                                     # (model-chosen ones confirmed y/N). /routine /task /move /say call one directly;
+                                     # (model-chosen ones confirmed y/N). /routine /task /move /say call one directly; /lesson NAME [N]
+                                     # teaches lessons/NAME/lesson.md (not a skill: the model only talks meanwhile);
                                      # /skills /mode /fsm /mic /speaker /voice /camera /lidar /memory /soul /save /status /stop /help /exit.
                                      # /status: read-only, link ok / robot refuses / no link. /lidar on: SLAM mapping with a live 3D view
                                      # (http://127.0.0.1:8766), off ends mapping and saves runs/lidar/<time>/map.pcd. Esc stops what runs, to
@@ -120,6 +121,7 @@ g1/voice/          g1 start's live voice: Voice (the process handle, events), ch
                    openai_realtime (session_update, LiveCore: events in and out); for development (python -m):
                    replay (a clip through an engine, no robot: what it heard, said, delegated, and how fast),
                    probe (on the Jetson: the mic multicast to a wav; PlayStream in pieces, the echo, PlayStop)
+g1/lesson.py       g1 start's lessons: the script's format (parse: sections, paragraphs, cues), Lesson (where it is), control_word
 g1/knowledge.py    g1 start's knowledge base (knowledge/: SOUL.md by people, MEMORY.md by the robot, sessions/DATE.md;
                    the prompt's soul and memory, remember/forget, the daily log, the /save distill)
 g1/console.py      g1 start's terminal (prompt_toolkit in its own thread: input box, status line, / completion;
@@ -131,6 +133,7 @@ g1/agent/          agent (Agent, build_agent), decider (AgentContext/AgentTurn/D
 tasks/             point_at/ (point at {object}, g1 start fills it; keeps pointing until told to stop), and not in g1 start ("session": false):
                    point_at_the_laptop/, find_the_mug/, find_and_point_at_the_laptop/, sit_in_the_chair/, point_at_what_you_hear/
                    (spoken requests, hears); runs and results.jsonl inside are git-ignored, demos/ is not
+lessons/           lesson-demo/lesson.md (g1 start's /lesson: a script read part by part; README.md: the format)
 routines/          tpose/, sixseven/, arms_up/ (the six-seven pose held ~2 min)
                    (routine.json: upper-body keyframes); runs/ inside are git-ignored
 docs/              architecture, writing-a-tool, writing-a-task, writing-a-routine, running-on-the-robot, vision-model
