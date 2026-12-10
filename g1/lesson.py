@@ -3,7 +3,7 @@ section while it keeps talking with the class (``Session``: ``/lesson NAME [SECT
 
 The format (lessons/README.md): ``# Title``; what comes before the first ``##`` is notes for the robot (context, never
 read aloud); each ``## Section`` is read one paragraph (blank-line separated) at a time; cues on their own line:
-``[pause]`` (wait for questions), ``[ask: QUESTION]`` (ask the class, wait for answers), ``[move: NAME]`` (a built-in,
+``[pause]`` (wait for questions), ``[wait]`` (hold until the teacher says next), ``[ask: QUESTION]`` (ask the class, wait for answers), ``[move: NAME]`` (a built-in,
 by name or id) and ``[routine: NAME]`` (an upper-body routine). A lesson is not a skill: it moves nothing itself; its
 cues run through the session's checked path, and a routine with a base track is refused when the script loads.
 """
@@ -19,8 +19,8 @@ from g1.core.limits import ROOT
 
 LESSONS = ROOT / "lessons"
 FILE = "lesson.md"
-CUES = ("pause", "ask", "move", "routine")
-CUE_ARGS = {"pause": False, "ask": True, "move": True, "routine": True}
+CUES = ("pause", "wait", "ask", "move", "routine")
+CUE_ARGS = {"pause": False, "wait": False, "ask": True, "move": True, "routine": True}
 CONTROLS = ("next", "back", "repeat", "pause", "resume", "stop")
 _ALIASES = {"continue": "resume", "go on": "resume", "keep going": "resume", "again": "repeat",
             "previous": "back", "go back": "back", "skip": "next"}
@@ -107,7 +107,7 @@ def parse(text: str, name: str = "lesson", path: Optional[Path] = None) -> Scrip
             flush()
             kind, arg = m.group(1).lower(), _clean(m.group(2) or "")
             if kind not in CUES:
-                raise LessonError(f"{where}:{n}: unknown cue [{kind}]; the cues: [pause], [ask: QUESTION], "
+                raise LessonError(f"{where}:{n}: unknown cue [{kind}]; the cues: [pause], [wait], [ask: QUESTION], "
                                   "[move: NAME], [routine: NAME]")
             if CUE_ARGS[kind] and not arg:
                 raise LessonError(f"{where}:{n}: [{kind}] needs what: [{kind}: ...]")
@@ -116,7 +116,7 @@ def parse(text: str, name: str = "lesson", path: Optional[Path] = None) -> Scrip
             _fits(arg, n)
             sections[-1].steps.append(Step(kind, arg, n))
         elif line.startswith("[") and line.endswith("]"):
-            raise LessonError(f"{where}:{n}: not a cue: {line} (the cues: [pause], [ask: QUESTION], [move: NAME], "
+            raise LessonError(f"{where}:{n}: not a cue: {line} (the cues: [pause], [wait], [ask: QUESTION], [move: NAME], "
                               "[routine: NAME])")
         elif line:
             para.append((n, line))

@@ -70,7 +70,7 @@ def test_a_wrong_script_is_refused_with_the_line(text, wrong):
 def test_the_shipped_demo_parses_and_is_found_by_name():
     assert "lesson-demo" in lesson_names()
     s = load("lesson-demo")
-    assert len(s.sections) >= 3 and s.cues("ask") and s.notes
+    assert len(s.sections) >= 3 and s.notes
     assert all("<!--" not in st.text for sec in s.sections for st in sec.steps)
     with pytest.raises(LessonError, match="no lesson"):
         load("no-such-lesson")
@@ -352,3 +352,35 @@ def test_gpt_live_gets_the_lesson_once_and_then_only_where_it_is(tmp_path, monke
     assert all("You are teaching" not in m and "Notes" not in m for m in sent[1:])
     assert sent[2].startswith("Lesson update") and "section 3 of 3, 'Bye'" in sent[2]
     assert sent[2].endswith("You are at: [routine: tpose]")
+
+
+WAITS = """## One
+Hello.
+[wait]
+## Two
+[ask: Any names?]
+[wait]
+Thanks!
+"""
+
+
+def test_a_wait_holds_until_next_even_after_questions(tmp_path):
+    s, mic, clock = make(("say", {"text": "Good question!"}))
+    s.start_lesson(script(tmp_path, WAITS))
+    s.lesson_tick()
+    assert s.audio.said == ["Hello."]
+    tick_until_said(s, clock, 2, limit=40)                         # 20 s: it holds at the [wait]
+    assert s.audio.said == ["Hello."] and s.lesson.section == 0
+    s.chat("what is a prompt", "heard")                            # answered, and it still holds
+    clock["t"] += 60
+    s.lesson_tick()
+    assert s.audio.said == ["Hello.", "Good question!"] and s._lesson_wait == "hold"
+    s.handle(Command("chat", text="next"))
+    s.lesson_tick()
+    assert s.lesson.section == 1 and s.audio.said[-1] == "Any names?"
+    clock["t"] += 60                                               # the [ask]'s wait passes; then the [wait] holds
+    s.lesson_tick(); clock["t"] += 60; s.lesson_tick(); clock["t"] += 60; s.lesson_tick()
+    assert s.audio.said[-1] == "Any names?" and s._lesson_wait == "hold"
+    s.handle(Command("chat", text="next"))                         # mid-section: on past the [wait], not a section
+    s.lesson_tick()
+    assert s.audio.said[-1] == "Thanks!" and s.lesson.section == 1

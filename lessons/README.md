@@ -36,6 +36,7 @@ the class can interrupt between paragraphs, and a talked-over one is read again.
 
 | cue | what happens |
 |---|---|
+| `[wait]` | holds until you type or say `next` (questions are still answered meanwhile); put it where a slide changes |
 | `[pause]` | waits for questions; goes on once nobody has spoken for `lesson_wait_s` (configs/limits.json), or at `next` |
 | `[ask: QUESTION]` | asks the class, waits for answers as `[pause]` does, answers them briefly |
 | `[move: NAME]` | a built-in gesture, by name or id (`/skills` lists them; standing mode only, skipped in gantry). Use stationary gestures only (greet, bow, salute), never a dance that steps |

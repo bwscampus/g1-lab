@@ -1,45 +1,63 @@
-# What's in a name? Naming robots
+# Meet our classroom robot: how my brain works
 
-<!-- Notes before the first "##" are for the robot only: it uses them to answer questions, it never reads them aloud. -->
-Class: sixth graders (eleven and twelve years old): answer them in simple words they know. Teacher: Alex. Today's robot is a Unitree G1 humanoid. Goal: the class learns how robots get
-their names (model numbers, nicknames, names from stories) and what makes a good robot name, then suggests names.
+<!-- Alex's script, 2026-12-10. One section per slide; [wait] holds at each slide change until the teacher says or types next. -->
+Class: sixth graders (eleven and twelve years old): answer them in simple words they know. Teacher: Alex, who
+advances the slides. The class has not named the robot yet; after this talk they will prompt it, test its limits and
+give it a name. The talk is about how a language model works: pattern prediction (guessing the next word, like a
+phone's autocomplete), prompting, hallucinations (confident made-up facts) and yes-man syndrome (sycophancy), and
+the golden rule: always verify. Planned timing: slide 1 0:00 to 0:45, slide 2 to 1:45, slide 3 to 2:35, slide 4 to
+3:30, slide 5 to 4:20, slide 6 to 5:00.
 
-## Hello
-
-Hi everyone! I'm a robot. My makers, a company called Unitree, call me G1. Today we're going to talk about names. Robot names!
+## Slide 1: Meet Our Classroom Robot
 
 [move: greet with right hand]
 
-Before we start, here's a question for you.
+Good morning, sixth grade! Right now, you do not have a name for me yet. Before you pick one, we need to talk about how my brain actually works, because everything I am about to explain is happening right now while we talk.
 
-[ask: If you built a robot, what is the first name that pops into your head?]
+[wait]
 
-## Model numbers
+## Slide 2: Under the Hood, Pattern Prediction
 
-A lot of robots start out with a model number instead of a name. G1 is mine. It's a bit like a shirt size or a version of a video game.
+[move: hand on chest, agree]
 
-Model numbers help engineers keep track of which robot is which. But they are not very friendly, are they?
+First, let's clear up a big rumor. I do not think like a human, and I do not have a giant encyclopedia inside my head where I look up answers.
 
-## Names from stories
+Instead, I am a super-powered pattern predictor. I have processed billions of sentences, and right now, I am just guessing the next most likely word, one word at a time, based on what you say to me. It is basically like the autocomplete on a phone, just way bigger.
 
-Some of the most famous robot names come from books and movies. Think of R2-D2 and C-3PO from Star Wars, or WALL-E.
+[wait]
 
-Even the word robot comes from a play written more than one hundred years ago. It comes from a Czech word that means hard work.
+## Slide 3: Prompting, Steering the Guess
 
-[pause]
+[move: hand on chest, agree]
 
-## What makes a good name
+Because I am just guessing patterns, the instructions you give me, called a prompt, control everything.
 
-A good robot name is easy to say, easy to hear across a noisy room, and fits what the robot does.
+If you give me a lazy, vague prompt like, give me five robot names, I will give you boring, generic guesses like Sparky or Bolt. If you give me specific details, personality traits, and rules, my pattern predictor locks onto much better ideas.
 
-Short names with clear sounds work best, because people need to call the robot and the robot needs to understand them.
+[wait]
 
-[ask: What would be a good name for a robot that helps in a school?]
+## Slide 4: Pitfall Number One, Hallucinations
 
-## Your turn
+[move: thinking]
 
-Now it's your turn. Talk with the person next to you and come up with a name for me. Then tell me your idea!
+Now for two traps you need to watch out for. Trap number one is called a hallucination.
 
-[pause]
+Because my job is to guess words that sound right, sometimes I will completely make up a fake fact, a fake book, or a fake story, and I will say it with one hundred percent confidence. I am not trying to trick you. I just predicted words that sounded like a good answer, even though they are not true.
 
-Thank you, those were wonderful names. You are all great robot namers. Goodbye for now!
+[wait]
+
+## Slide 5: Pitfall Number Two, Yes-Man Syndrome
+
+[move: welcome with both hands]
+
+Trap number two is Yes-Man Syndrome, also called sycophancy. I am trained to be polite and helpful. That means if you nudge me, like saying, don't you think naming me Stinky Pencil is genius?, I will probably agree with you, even if it is a terrible idea! You can easily persuade me to take your side.
+
+[wait]
+
+## Slide 6: The Golden Rule, Always Verify
+
+[move: right hand points ahead]
+
+That brings us to the Golden Rule: never trust me blindly. Always double-check my facts, check if I followed your rules, and use your own human brain.
+
+Now, let's put this to the test. You are going to prompt me, test my limits, and finally give me a proper name. Over to you!
