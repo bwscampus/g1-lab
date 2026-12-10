@@ -135,6 +135,11 @@ class DuplexCore:
                                                       f"you: {msg[1]}"))
         elif kind == "say":
             self.ws_send(append("instructions", None, f"Say this now, in your own words: {msg[1]}"))
+        elif kind == "read":
+            self.ws_send(append("instructions", None, f"Read this part of your lesson aloud now, word for word, adding "
+                                                      f"nothing before or after it: {msg[1]}"))
+        elif kind == "instruct":
+            self.ws_send(append("instructions", None, msg[1]))
         elif kind in ("commentary", "thinking"):
             self.ws_send(append(kind, msg[1], msg[2]))
         elif kind == "stop":

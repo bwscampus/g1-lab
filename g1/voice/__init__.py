@@ -140,6 +140,15 @@ class Voice:
         """The host's own line, said as written."""
         self.send(("say", text))
 
+    def read(self, text: str) -> None:
+        """A part of a lesson (g1/lesson.py), read aloud word for word."""
+        self.send(("read", text))
+
+    def instruct(self, text: str) -> None:
+        """gpt-live: more instructions for the rest of the session (the lesson being taught); realtime: none (its
+        instructions are replaced with ``update``)."""
+        self.send(("instruct", text))
+
     def tool_result(self, call_id: str, output: str, *, image: Optional[tuple[str, str]] = None,
                     respond: bool = True) -> None:
         """A tool call's result; ``image``: (a line, a JPEG data URL) shown with it; ``respond``: the model

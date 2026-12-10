@@ -202,7 +202,7 @@ class LiveCore:
         elif kind == "text":
             self.ws_send(user_text(msg[1]))
             self.ws_send({"type": "response.create"})
-        elif kind == "say":
+        elif kind in ("say", "read"):
             self.ws_send(say_exactly(msg[1]))
         elif kind == "tool_result":
             _, call_id, output, image, respond = msg
