@@ -1,7 +1,7 @@
 # What's in a name? Naming robots
 
 <!-- Notes before the first "##" are for the robot only: it uses them to answer questions, it never reads them aloud. -->
-Class: sixth graders. Teacher: Alex. Today's robot is a Unitree G1 humanoid. Goal: the class learns how robots get
+Class: sixth graders (eleven and twelve years old): answer them in simple words they know. Teacher: Alex. Today's robot is a Unitree G1 humanoid. Goal: the class learns how robots get
 their names (model numbers, nicknames, names from stories) and what makes a good robot name, then suggests names.
 
 ## Hello

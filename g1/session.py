@@ -173,10 +173,10 @@ voice is told what happened."""
 LESSON_RULES = """
 
 # You are teaching a lesson now
-You are giving a lesson to a class of children (about eleven or twelve years old) from a script your teacher wrote
-(below). Your host reads the script aloud for you a part at a time and runs its cues: never read or recite the script
+You are giving a lesson from a script your teacher wrote (below); who the class is comes from its notes and from
+who you are. Your host reads the script aloud for you a part at a time and runs its cues: never read or recite the script
 yourself and never run ahead of it. When someone interrupts (a question, a comment, an answer to a question you asked),
-answer briefly: one or two short sentences, in simple words a sixth grader knows, warm and encouraging; stay on the
+answer briefly: one or two short sentences, in simple words your class knows, warm and encouraging; stay on the
 lesson's topic and gently steer back to it. After you answer, the lesson goes on by itself from where it stopped.
 Call lesson only when your teacher asks to move on, go back, hear a part again, pause, resume or stop the lesson.
 During the lesson you only talk: you cannot move, dance, point, look or search; if asked, say kindly that you stay
@@ -483,7 +483,8 @@ class Session:
         self._live_user = ""                        # the last thing the live voice heard (for the history and log)
         self._live_used = True                      # ... already paired with a reply or a tool call
         self.lesson = None                          # /lesson: the lesson being taught (g1/lesson.py Lesson), or None
-        self._lesson_wait: Optional[str] = None     # speech (a short gap after the robot spoke) | room (questions)
+        self._lesson_wait: Optional[str] = None     # reading (a part being said) | gap (after a cue or an answer) | room (questions)
+        self._lesson_then_room = False              # an [ask]: once its question is read, wait for answers
         self._lesson_advance = True                 # when the wait ends: on to the next step (False: run it again)
         self._lesson_since = 0.0                    # the last time anyone spoke (the waits count from it)
 
@@ -1180,10 +1181,10 @@ class Session:
         if self.lesson is None:
             return
         self._lesson_touch()
-        if self._lesson_wait == "speech" and self.live:
-            self._lesson_advance = False
+        if self._lesson_wait == "reading" and self.live:
+            self._lesson_advance = False             # talked over: read it again
         elif self._lesson_wait == "room":
-            self._lesson_wait = "speech"
+            self._lesson_wait, self._lesson_then_room = "gap", False
 
     def lesson_lines(self) -> list[str]:
         """``/lesson`` alone: the lessons there are and where the one running is."""
@@ -1240,7 +1241,7 @@ class Session:
             print(f"lesson {self.lesson.script.name} ended for {script.name}")
         for w in warnings:
             print(f"lesson: {w}")
-        self.lesson, self._lesson_wait, self._lesson_advance = lesson, None, True
+        self.lesson, self._lesson_wait, self._lesson_advance, self._lesson_then_room = lesson, None, True, False
         self._lesson_touch()
         print(f"lesson {script.name}: {script.title}, {len(script.sections)} sections, from {section or 1}. "
               "Type next, back, repeat, pause, resume or stop; Esc pauses; /lesson shows where it is")
@@ -1271,7 +1272,7 @@ class Session:
             return
         if word in ("pause", "esc"):
             lesson.paused = True
-            if word == "esc" and self._lesson_wait == "speech" and self.live:
+            if word == "esc" and self._lesson_wait == "reading" and self.live:
                 self._lesson_advance = False         # the voice was cut off: read it again on resume
         elif word == "resume":
             lesson.paused = False
@@ -1279,7 +1280,8 @@ class Session:
             {"next": lesson.next_section, "back": lesson.back, "repeat": lesson.repeat}[word]()
             lesson.paused = False
             speaking = self.live and getattr(self.voice, "speaking", False)
-            self._lesson_wait, self._lesson_advance = ("speech" if speaking else None), False
+            self._lesson_wait, self._lesson_advance = ("gap" if speaking else None), False
+            self._lesson_then_room = False
             if lesson.done:
                 self.end_lesson("finished")
                 return
@@ -1304,11 +1306,14 @@ class Session:
             self._lesson_touch()                     # someone is talking (not yet answered)
             return
         if self._lesson_wait is not None:
-            need = limits.get("lesson_gap_s" if self._lesson_wait == "speech" else "lesson_wait_s")
+            need = limits.get("lesson_wait_s" if self._lesson_wait == "room" else "lesson_gap_s")
             if self.now() - self._lesson_since < need:
                 return
+            if self._lesson_wait == "reading" and self._lesson_advance and self._lesson_then_room:
+                self._lesson_wait, self._lesson_then_room = "room", False     # the question is out: wait for answers
+                return
             advance, before = self._lesson_advance, lesson.section
-            self._lesson_wait, self._lesson_advance = None, True
+            self._lesson_wait, self._lesson_advance, self._lesson_then_room = None, True, False
             if advance:
                 lesson.advance()
                 if lesson.done:
@@ -1338,8 +1343,8 @@ class Session:
         except KeyboardInterrupt:
             self.counts["stopped"] += 1
         self._lesson_touch()
-        self._lesson_wait = "room" if step.kind in ("ask", "pause") else "speech"
-        self._lesson_advance = True
+        self._lesson_wait = {"say": "reading", "ask": "reading", "pause": "room"}.get(step.kind, "gap")
+        self._lesson_advance, self._lesson_then_room = True, step.kind == "ask"
         if self.counts["stopped"] > stopped and self.lesson is lesson:     # Esc: the lesson waits for resume
             lesson.paused = True
             self._lesson_advance = step.kind not in ("say", "ask")

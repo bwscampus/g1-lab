@@ -287,3 +287,57 @@ def test_a_speaker_that_never_reports_quiet_holds_the_lesson_only_so_long(tmp_pa
     clock["t"] += 16.0
     s.lesson_tick()
     assert len(s.audio.said) == 1
+
+
+def live_lesson(tmp_path, monkeypatch, text=SCRIPT):
+    monkeypatch.setattr("tests.test_session.FakeVoice", LessonVoice)
+    s, voices, _ = live(engine="gpt-live")
+    s.start_lesson(script(tmp_path, text))
+    return s, voices[0]
+
+
+def reads(v):
+    return [m[1] for m in v.sent if m[0] == "read"]
+
+
+def test_answers_streamed_after_a_question_do_not_read_it_again(tmp_path, monkeypatch):
+    s, v = live_lesson(tmp_path, monkeypatch, "## A\n[ask: What would you call a robot?]\nThanks!\n")
+    s.now = lambda: 0.0
+    s.lesson_tick()
+    assert reads(v) == ["What would you call a robot?"]
+    s.now = lambda: 3.0
+    s.lesson_tick()                                                # read whole: now waiting for answers
+    assert s._lesson_wait == "room"
+    for t, words in ((4.0, "I would call "), (4.2, "it Sparky")):   # one answer, streamed
+        s.now = lambda t=t: t
+        s.handle(Command("voice", data=("user_delta", words)))
+    s.now = lambda: 10.0
+    s.lesson_tick()
+    assert reads(v) == ["What would you call a robot?", "Thanks!"]
+
+
+def test_esc_during_a_live_question_reads_it_again_on_resume(tmp_path, monkeypatch):
+    s, v = live_lesson(tmp_path, monkeypatch, "## A\n[ask: What would you call a robot?]\nThanks!\n")
+    s.now = lambda: 0.0
+    s.lesson_tick()
+    v.speaking = True
+    assert s.stop_speech() is True
+    v.speaking = False
+    s.handle(s.events.get_nowait())
+    s.handle(Command("chat", text="resume"))
+    s.now = lambda: 30.0
+    s.lesson_tick()
+    assert reads(v) == ["What would you call a robot?"] * 2
+
+
+def test_a_part_too_long_for_the_live_voice_is_refused_at_load():
+    with pytest.raises(LessonError, match=r":2: a part of \d+ characters"):
+        parse_script("## A\n" + "word " * 400 + "\n")
+
+
+def test_gpt_live_gets_long_instructions_in_pieces_none_dropped():
+    from g1.voice.openai_live import CONTENT_MAX_CHARS, pieces
+    text = "rules\n" + "word " * 700 + "\nthe current section"
+    got = pieces(text, CONTENT_MAX_CHARS)
+    assert len(got) > 1 and all(len(p) <= CONTENT_MAX_CHARS for p in got)
+    assert " ".join(got).split() == text.split()

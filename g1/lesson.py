@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+from g1.core import limits
 from g1.core.limits import ROOT
 
 LESSONS = ROOT / "lessons"
@@ -72,9 +73,16 @@ def parse(text: str, name: str = "lesson", path: Optional[Path] = None) -> Scrip
     def flush():
         if para:
             words = _clean(" ".join(t for _, t in para))
+            _fits(words, para[0][0])
             if words:
                 sections[-1].steps.append(Step("say", words, para[0][0]))
             para.clear()
+
+    def _fits(words: str, n: int) -> None:
+        most = int(limits.get("lesson_part_max_chars"))
+        if len(words) > most:
+            raise LessonError(f"{where}:{n}: a part of {len(words)} characters: split it into paragraphs of at most "
+                              f"{most} (the live voice is given one part at a time)")
 
     for n, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
@@ -105,6 +113,7 @@ def parse(text: str, name: str = "lesson", path: Optional[Path] = None) -> Scrip
                 raise LessonError(f"{where}:{n}: [{kind}] needs what: [{kind}: ...]")
             if not CUE_ARGS[kind] and arg:
                 raise LessonError(f"{where}:{n}: [{kind}] takes nothing after it")
+            _fits(arg, n)
             sections[-1].steps.append(Step(kind, arg, n))
         elif line.startswith("[") and line.endswith("]"):
             raise LessonError(f"{where}:{n}: not a cue: {line} (the cues: [pause], [ask: QUESTION], [move: NAME], "
