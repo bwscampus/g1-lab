@@ -351,3 +351,4 @@ def test_gpt_live_gets_the_lesson_once_and_then_only_where_it_is(tmp_path, monke
     assert len(sent) == 3 and "You are teaching a lesson now" in sent[0]
     assert all("You are teaching" not in m and "Notes" not in m for m in sent[1:])
     assert sent[2].startswith("Lesson update") and "section 3 of 3, 'Bye'" in sent[2]
+    assert sent[2].endswith("You are at: [routine: tpose]")

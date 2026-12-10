@@ -214,13 +214,18 @@ class Lesson:
         return (f"{self.script.name}: section {self.section + 1} of {n}, {self.current_section.title!r}, "
                 f"step {self.step + 1} of {len(self.current_section.steps)}" + (" (paused)" if self.paused else ""))
 
+    def at(self) -> str:
+        """The step it is at, as the model is told it."""
+        here = self.current()
+        if here is None:
+            return "The lesson is finished."
+        return f"You are at: {here.text if here.kind == 'say' else '[' + here.kind + (': ' + here.text if here.text else '') + ']'}"
+
     def context(self) -> str:
         """The lesson as the model is told it: the title, the notes, the outline and the current section."""
         outline = "\n".join(f"{'>' if i == self.section else ' '} {i + 1}. {s.title}"
                             for i, s in enumerate(self.script.sections))
-        here = self.current()
-        at = (f"You are at: {here.text if here.kind == 'say' else '[' + here.kind + (': ' + here.text if here.text else '') + ']'}"
-              if here is not None else "The lesson is finished.")
+        at = self.at()
         return (f"Lesson: {self.script.title}\n" + (f"Notes from the teacher: {self.script.notes}\n" if self.script.notes else "")
                 + f"Sections (> is the current one):\n{outline}\n"
                 + f"The current section, {self.current_section.title!r}:\n{self.current_section.text()}\n{at}")

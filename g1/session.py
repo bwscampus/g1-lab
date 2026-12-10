@@ -959,7 +959,7 @@ class Session:
             lesson = self.lesson
             self.voice.instruct(f"Lesson update (it replaces any earlier lesson position): now section {lesson.section + 1} "
                                 f"of {len(lesson.script.sections)}, {lesson.current_section.title!r}:\n"
-                                f"{lesson.current_section.text()}")
+                                f"{lesson.current_section.text()}\n{lesson.at()}")
 
     def _voice_event(self, msg: tuple) -> None:
         """From the voice's reader thread: onto the session's queue, handled on the main thread in order."""
