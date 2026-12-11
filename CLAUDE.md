@@ -30,7 +30,11 @@ Run it with `--sim` before the robot for anything new.
 - **built-in** — a motion that comes with the robot and runs on Unitree's controller (the stored dances and
   gestures, walking): g1 start's `/move` and talk's `move`.
 - The robot's menu is built-ins, routines and tasks; talk chooses among them and never authors one.
-- Retired, do not reintroduce: *skill*, *policy* (until a trained closed-loop controller exists),
+- **skill** — a folder in Unitree RobotSkills' structure (`skills/<robot>-<task>/SKILL.md`, the Agent Skills
+  standard; `g1/skills/skill.py`), coming back as the one shape for tasks and routines (ALE-13, approved by
+  the user 2026-12-11; tasks and routines convert in its phase 4). Its dependencies live in its own venv and its
+  code runs in its own process, never imported into g1-lab's (so the no-OpenCV rule holds here).
+- Retired, do not reintroduce: *policy* (until a trained closed-loop controller exists),
   *primitive*, *goal*, a catalog file, a tool that servos on vision, a per-tool timeout.
 - **policy** returns once g1-training produces a trained one: `g1 run` will load it (today `g1 run` plays routines).
 
@@ -65,6 +69,8 @@ g1 run ROUTINE --mode standing|gantry [--view]   # the robot; --mode is required
                                      # --view: its head camera at http://127.0.0.1:8765 (live only). Routines only: a task is
                                      # refused with a pointer to g1 start's /task (a "session": false one: to a g1t bench suite)
 g1 twin fetch|status
+g1 skill list|import SOURCE|check NAME   # skills/: import one from a folder, a GitHub URL or a git URL#folder,
+                                     # pinned to its commit (g1.json source); check: valid, its venv, its offline tests
 
 ROUTINE = a folder under routines/ (tpose) or a path; a task (tasks/, find_the_mug) runs from g1 start's /task. .env: UNITREE_IFACE, UNITREE_ROBOT_IP,
 UNITREE_AES_128_KEY, UNITREE_DOMAIN, HF_TOKEN, VLM_BASE_URL, OPENROUTER_API_KEY, OPENAI_API_KEY (the live voice; gpt-live's backend also needs OPENROUTER_API_KEY); G1_VERBOSE=1 prints every SDK call.
@@ -105,6 +111,9 @@ g1/twin/           assets (g1 twin fetch), model (unitree_mujoco G1 + head camer
                    services (sport/voice/arm/motion_switcher/twin handlers: + stand-in stored moves, PlayStream, Begin),
                    core (Twin, begin), loopback (in-process link, lockstep), audio (--laptop-audio: the speaker and mic),
                    bridge (DDS servers + rt/lowstate + rt/arm_sdk + rt/audio_msg), shm (camera frames), main (TwinProcess, serve, fetch)
+g1/skills/         skill (the format: SKILL.md frontmatter, g1.json, what this G1 refuses: Skill.refusal), importer
+                   (g1 skill import: fetch, validate, copy, pin), venv (each skill's own venv; run: its own process
+                   group, no g1-lab secrets), cli (g1 skill)
 g1/camera.py       Frame, Camera (+subscribe), DirCamera, WebRTCCamera (from a laptop), DirectCamera (on the robot's
                    Jetson: the video hub's multicast, hardware decode), ShmCamera (the twin's), Viewer (--view)
 g1/lidar.py        Scan (points N x 4 in m + the 4x4 pose), points_from_cloud2, MapAccumulator, write_pcd,
@@ -134,6 +143,7 @@ tasks/             point_at/ (point at {object}, g1 start fills it; keeps pointi
                    point_at_the_laptop/, find_the_mug/, find_and_point_at_the_laptop/, sit_in_the_chair/, point_at_what_you_hear/
                    (spoken requests, hears); runs and results.jsonl inside are git-ignored, demos/ is not
 lessons/           lesson-demo/lesson.md (g1 start's /lesson: a script read part by part; README.md: the format)
+skills/            README.md (the format); skills/<robot>-<task>/ (their .venv/ and runs/ are git-ignored)
 routines/          tpose/, sixseven/, arms_up/ (the six-seven pose held ~2 min)
                    (routine.json: upper-body keyframes); runs/ inside are git-ignored
 docs/              architecture, writing-a-tool, writing-a-task, writing-a-routine, running-on-the-robot, vision-model

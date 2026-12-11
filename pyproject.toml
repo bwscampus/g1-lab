@@ -10,6 +10,7 @@ requires-python = ">=3.10"
 dependencies = [
     "numpy",
     "jsonschema>=4",
+    "pyyaml",       # skills' SKILL.md frontmatter (g1/skills/skill.py)
     "pillow",
     "av",           # sound files for the speaker (g1/core/sounds.py); also the camera's video
     "prompt_toolkit>=3.0.40",   # g1 start's terminal (g1/console.py)
