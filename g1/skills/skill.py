@@ -171,7 +171,7 @@ def check_frontmatter(meta: Any, folder: Optional[str]) -> list[str]:
                for k in meta if k not in REQUIRED + OPTIONAL]
     name = meta.get("name")
     if "name" in meta:
-        if not isinstance(name, str) or not NAME.match(name) or len(name) > NAME_MAX:
+        if not isinstance(name, str) or not NAME.fullmatch(name) or len(name) > NAME_MAX:
             errors.append(f"name {name!r} must be lowercase letters, digits and single hyphens, "
                           f"at most {NAME_MAX} characters")
         elif folder is not None and name != folder:
