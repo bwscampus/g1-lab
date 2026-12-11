@@ -286,6 +286,7 @@ class SkillInfo:
     refusal: Optional[str] = None       # why this G1 cannot run it (its body: grippers, wrist cameras, ...)
     hears: bool = False
     fill: dict = field(default_factory=dict)
+    safety: Optional[str] = None        # its safety.md, shown before it runs
 
 
 def skill_menu() -> dict[str, SkillInfo]:
@@ -300,7 +301,7 @@ def skill_menu() -> dict[str, SkillInfo]:
             continue
         if sk.config.get("session", True):
             out[name] = SkillInfo(sk.description, tuple(sk.modes), sk.refusal(), bool(sk.config.get("hears")),
-                                  dict(sk.config.get("fill") or {}))
+                                  dict(sk.config.get("fill") or {}), sk.safety)
     return out
 
 
@@ -465,7 +466,8 @@ class Session:
                  camera_factory: Optional[Callable[[str], Any]] = None, viewer_factory: Optional[Callable] = None,
                  lidar_factory: Optional[Callable[[], Any]] = None, status_probe: Optional[Callable[[], None]] = None, knowledge=None,
                  voice_factory: Optional[Callable[..., Any]] = None, voice_engine: Optional[str] = None,
-                 voice_settings: Optional[dict] = None, backend=None) -> None:
+                 voice_settings: Optional[dict] = None, backend=None, sim: bool = False,
+                 skill_gate: Optional[Callable[[str, str], Optional[str]]] = None) -> None:
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}")
         self.mic, self.audio, self.moves, self.model, self.menu = mic, audio, moves, model, menu
@@ -474,6 +476,10 @@ class Session:
         self.tasks = {k: (v if isinstance(v, TaskInfo) else TaskInfo(str(v))) for k, v in (tasks or {}).items()}
         self.skill_info = {k: (v if isinstance(v, SkillInfo) else SkillInfo(str(v))) for k, v in (skills or {}).items()}
         self.runner, self.ui = runner, ui or ScriptedUI()
+        self.sim = sim                              # g1 start --sim: the session's robot is the twin
+        self.skill_gate = skill_gate                # the robot: why a skill may not run yet (skills/safeguards.py)
+        from g1.skills.safeguards import FirstMotion
+        self.first_motion = None if sim else FirstMotion(lambda q: self.ui.confirm(q))
         self.verbose, self.sleep, self.now = verbose, sleep, now
         self.camera_factory, self.viewer_factory = camera_factory, viewer_factory
         self.lidar_factory, self.status_probe = lidar_factory, status_probe
@@ -545,6 +551,10 @@ class Session:
                 return f"{kind} {name} runs in {' and '.join(modes)} mode only: /mode {modes[0]}"
             if self.runner is None:
                 return "no runner for routines and tasks"
+        if kind == "skill" and fsm and self.skill_gate is not None:
+            why = self.skill_gate(name, self.mode)
+            if why is not None:
+                return why
         return self.fsm_refusal(kind) if fsm else None
 
     def fsm_refusal(self, kind: str) -> Optional[str]:
@@ -1497,7 +1507,16 @@ class Session:
         default_say = (f"I will play my {name} routine." if kind == "routine"
                        else f"I will run my {name} skill." if kind == "skill"
                        else f"I will {re.split(r'[.;]', instruction)[0]}.")
-        if not self._confirm_skill(
+        if kind == "skill":                      # its safety boundary, read and confirmed, whoever chose it
+            from g1.skills.safeguards import confirm_text
+            if say or chosen_by == "model":
+                self.speak(say or default_say)
+            if not self.ui.confirm(confirm_text(name, self.skill_info[name].safety, self.mode, self.sim)):
+                self._remember(heard, f"[skill {name}: not approved at the keyboard]")
+                if chosen_by == "model":
+                    self.speak("Okay, I will not do that.")
+                return
+        elif not self._confirm_skill(
             kind, name, heard, say, chosen_by, default_say,
             f"Start {what}? It takes over the arms ({self.mode} mode).",
         ):
@@ -1507,7 +1526,7 @@ class Session:
                     "loco_shared": getattr(self.moves, "loco", None), "audio_shared": self.audio}
         if kind == "skill":
             run = lambda: self.runner(kind, name, self.mode, settings, fill=fill or None, request=request,  # noqa: E731
-                                      confirm=self.ui.confirm)
+                                      confirm=self.ui.confirm, first_motion=self.first_motion)
         else:
             run = ((lambda: self.runner(kind, name, self.mode, settings, fill=fill)) if fill
                    else (lambda: self.runner(kind, name, self.mode, settings)))
@@ -1948,19 +1967,29 @@ def robot_runner(*, ask: bool = False, sim: bool = False, twin=None) -> Callable
     microphone and camera, kept unreviewed (no questions mid-session). ``sim``: on the session's
     ``twin`` (g1 start --sim), recorded and scored as a --sim run."""
     def run(kind: str, name: str, mode: str, settings: dict, fill: Optional[dict] = None, request: str = "",
-            confirm: Optional[Callable[[str], bool]] = None) -> dict:
+            confirm: Optional[Callable[[str], bool]] = None, first_motion=None) -> dict:
         from g1 import routines
         from g1.agent.task import find, load_task
         from g1.cli import run_once
         extra = {}
+        skill_version = None
         if kind == "skill":
-            from g1.skills import skill as skills
+            from g1.skills import safeguards, skill as skills
             from g1.skills.runner import skill_spec
-            spec = skill_spec(skills.load_skill(skills.find(name)), request=request, fill=fill)
-            extra["confirm"] = confirm
+            sk = skills.load_skill(skills.find(name))
+            skill_version = safeguards.version(sk)
+            spec = skill_spec(sk, request=request, fill=fill)
+            extra.update(confirm=confirm, first_motion=first_motion)
         else:
             spec = routines.run_spec(name) if kind == "routine" else load_task(find(name), fill=fill)
         code, folder = run_once(spec, sim=sim, mode=mode, ask=ask, settings=settings, twin=twin, **extra)
+        if kind == "skill" and not sim and mode == "gantry" and code == 0 and folder is not None and confirm is not None:
+            from g1.skills import safeguards
+            if confirm(f"Did {name} do what it should, hanging in the gantry? y records its robot gantry pass "
+                       "(it may then run standing)"):
+                if safeguards.record_pass(skills.load_skill(skills.find(name)), "robot", "gantry", folder, "human",
+                                          expected_version=skill_version) is None:
+                    print(f"robot gantry pass not recorded for {name}: skill files changed during the run")
         return result_of(code, folder)
     return run
 

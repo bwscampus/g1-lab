@@ -53,8 +53,8 @@ The model's tools:
   locked). It runs exactly as the agent runs any tool: clamped to its ranges, dry-run from the commanded
   pose, executed, settled and reported. `g1 tool help` lists them.
 * the skill's own files: `scripts/NAME`, `python FILE`, `python -m MODULE`, `bash FILE`, with the skill's
-  venv; each in its own process group, inside the sandbox (no network unless g1.json says `"network":
-  "robot"`, writes only to the run's `work/`, g1-lab's .env unreadable), ended with its group after
+  venv; each in its own process group, inside the sandbox (no network, writes only to the run's `work/`,
+  g1-lab's .env unreadable), ended with its group after
   `skill_command_timeout_s`. The robot holds its pose meanwhile. Its exit code, the end of its output and
   the files it wrote come back.
 

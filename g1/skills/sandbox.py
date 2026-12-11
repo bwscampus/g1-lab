@@ -5,8 +5,9 @@ spawned command, so the model can run a skill's scripts without a person approvi
   Seatbelt (``sandbox-exec``) on macOS, built in.
 * It reads the filesystem, except g1-lab's .env (the model and robot keys).
 * It writes only the run's ``work/`` folder (its working directory; TMPDIR is ``work/.tmp``).
-* It has no network: the model API is called by g1-lab, never by a skill's command. A skill that
-  must talk to the robot itself declares ``"network": "robot"`` in its g1.json.
+* It has no network: the model API is called by g1-lab, never by a skill's command, and a skill moves
+  the robot only through ``g1 tool`` (an imported skill whose scripts drive the robot over DDS
+  themselves cannot reach it from here).
 * Linux: its own PID namespace, ended with its parent.
 
 ``skill_sandbox`` (configs/limits.json) is ``required``: with neither box available a skill's
@@ -40,7 +41,7 @@ def available() -> Optional[str]:
     return None
 
 
-def seatbelt_profile(work: Path, network: bool, hide: Sequence[Path]) -> str:
+def seatbelt_profile(work: Path, hide: Sequence[Path]) -> str:
     """macOS: allow by default, then deny writes outside ``work``, every network connection but a local
     socket, and reading ``hide``."""
     def q(p) -> str:
@@ -48,9 +49,8 @@ def seatbelt_profile(work: Path, network: bool, hide: Sequence[Path]) -> str:
     lines = ["(version 1)", "(allow default)",
              "(deny file-write*)",
              f"(allow file-write* (subpath {q(Path(work).resolve())}) (literal \"/dev/null\") (literal \"/dev/zero\") "
-             "(regex #\"^/dev/tty\") (regex #\"^/dev/fd/\"))"]
-    if not network:
-        lines += ["(deny network*)", "(allow network* (remote unix-socket))"]
+             "(regex #\"^/dev/tty\") (regex #\"^/dev/fd/\"))",
+             "(deny network*)", "(allow network* (remote unix-socket))"]
     for p in hide:
         kind = "subpath" if Path(p).is_dir() else "literal"
         lines.append(f"(deny file-read* ({kind} {q(Path(p).resolve())}))")
@@ -58,7 +58,7 @@ def seatbelt_profile(work: Path, network: bool, hide: Sequence[Path]) -> str:
     return "\n".join(lines)
 
 
-def wrap(argv: Sequence[str], *, work: Path, network: bool = False, hide: Sequence[Path] = SECRET_FILES,
+def wrap(argv: Sequence[str], *, work: Path, hide: Sequence[Path] = SECRET_FILES,
          kind: Optional[str] = None, policy: Optional[str] = None) -> list[str]:
     """``argv`` inside the sandbox, run from ``work`` (give it TMPDIR=work/.tmp: ``env``)."""
     kind = kind if kind is not None else available()
@@ -69,12 +69,11 @@ def wrap(argv: Sequence[str], *, work: Path, network: bool = False, hide: Sequen
         box = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
         for p in hidden:
             box += ["--tmpfs", str(p)] if p.is_dir() else ["--ro-bind", "/dev/null", str(p)]
-        box += ["--bind", str(work), str(work), "--chdir", str(work), "--unshare-pid", "--die-with-parent"]
-        if not network:
-            box.append("--unshare-net")
+        box += ["--bind", str(work), str(work), "--chdir", str(work), "--unshare-pid", "--unshare-net",
+                "--die-with-parent"]
         return [*box, "--", *argv]
     if kind == "seatbelt":
-        return [SEATBELT, "-p", seatbelt_profile(work, network, hidden), *argv]
+        return [SEATBELT, "-p", seatbelt_profile(work, hidden), *argv]
     if policy == "off":
         return list(argv)
     raise SandboxUnavailable("a skill's commands run in a sandbox and this machine has none: install bubblewrap "

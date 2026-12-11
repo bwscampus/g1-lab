@@ -34,8 +34,8 @@ from g1.agent.agent import Agent
 from g1.agent.decider import AgentContext, Decider, Decision, conventions
 from g1.core import images, limits
 from g1.core.action import Action, Obs
-from g1.skills import commands, gtool, sandbox, venv
-from g1.skills.skill import Skill, files_sha256, load_skill
+from g1.skills import commands, gtool, safeguards, sandbox, venv
+from g1.skills.skill import Skill, load_skill
 from g1.skills.skill import _files as skill_files
 from g1.tools import TOOLS, Tool, function_schemas, menu
 from g1.tools.base import integer, limit, text
@@ -171,7 +171,7 @@ def skill_spec(skill: Skill, request: str = "", fill: Optional[dict] = None) -> 
             "max_time_s": float(cfg.get("max_time_s", _default("max_time_s"))),
             "walks": cfg.get("walks", True), "turns_waist": cfg.get("turns_waist", True),
             "tilts_waist": cfg.get("tilts_waist", True), "hears": bool(cfg.get("hears", False)),
-            "camera": skill.sees, "network": cfg.get("network", "none"), "safety_notes": [],
+            "camera": skill.sees, "safety_notes": [],
             "scene": twin.get("scene", "none"), "objects": list(twin.get("objects") or []),
             "start": twin.get("start"), "success": success, "voices": list(twin.get("voices") or []),
             "camera_size": tuple(int(v) for v in size.split("x")) if size else None}
@@ -211,7 +211,7 @@ class SkillAgent(Agent):
 
     def __init__(self, skill: Skill, spec: dict, decider: Decider, robot_menu: Sequence[type[Tool]], *,
                  work: Path, confirm: Optional[Callable[[str], bool]] = None, can_walk: bool = True,
-                 has_loco: bool = False, **kw) -> None:
+                 has_loco: bool = False, first_motion: Optional[Callable[[str], bool]] = None, **kw) -> None:
         tools = runner_menu()
         super().__init__(spec["instruction"], decider, tools, max_decisions=spec["max_decisions"],
                          can_walk=can_walk, has_loco=has_loco, turns_waist=spec["turns_waist"],
@@ -220,12 +220,13 @@ class SkillAgent(Agent):
         self.spec = spec
         self.work = Path(work)
         self.confirm = confirm
+        self.first_motion = first_motion        # the robot: the session's first motion waits for a y/N
+        self._waiting: Optional[tuple] = None   # a motion held for that y/N
         self.robot_menu = list(robot_menu)
         self.g1_tools = gtool.offered(self.robot_menu)
         self.hears = any(t.needs_hearing for t in self.robot_menu)
         self.sees = bool(spec["camera"])
         self.uses_camera = self.sees
-        self.network = spec.get("network") == "robot"
         self.context = AgentContext(skill_instructions(skill, self.robot_menu, can_walk=can_walk,
                                                        max_decisions=self.max_decisions, sees=self.sees),
                                     function_schemas(tools), tuple(tools))
@@ -314,6 +315,13 @@ class SkillAgent(Agent):
     def _job_done(self, t: float, obs: Obs) -> Action:
         job, self._job = self._job, None
         result = dict(job.result or {})
+        if self._waiting is not None:
+            d, tool = self._waiting
+            self._waiting = None
+            if result.get("approved"):
+                return self._start(t, obs, d, tool)
+            return self._reject(t, obs, "run", "not_approved: the person at the keyboard did not approve the first "
+                                "motion of this session; nothing moved", raw=d.raw, arguments=d.arguments)
         model = result.pop("_model", None)
         self._finish(t, result)
         self._previous = {"tool": job.name, "result": model if model is not None else result}
@@ -386,7 +394,7 @@ class SkillAgent(Agent):
             return self._g1_tool(t, obs, d, cmd.argv)
         hide = (*sandbox.SECRET_FILES, *(self.skill.dir / n for n in HOST_ONLY))
         try:
-            argv = sandbox.wrap(cmd.argv, work=self.work, network=self.network, hide=hide)
+            argv = sandbox.wrap(cmd.argv, work=self.work, hide=hide)
         except sandbox.SandboxUnavailable as e:
             return self._reject(t, obs, "run", f"command_refused: {e}", raw=d.raw, arguments=d.arguments)
         return self._background(t, d, lambda: self._execute(cmd, argv, line))
@@ -409,6 +417,10 @@ class SkillAgent(Agent):
                                      notes=[*d.notes, *getattr(tool, "notes", [])])
         self._rec["response"]["g1_tool"] = {"name": tool.name,
                                             "arguments": {k: v for k, v in tool.args.items() if k != "note"}}
+        if self.first_motion is not None and safeguards.moves(tool):
+            line = "g1 tool " + " ".join(argv)
+            self._waiting = (chosen, tool)
+            return self._background(t, d, lambda: {"approved": bool(self.first_motion(line))})
         return self._start(t, obs, chosen, tool)
 
     def _execute(self, cmd: commands.Script, argv: list[str], line: str) -> dict:
@@ -443,7 +455,8 @@ class SkillAgent(Agent):
 
 def build_skill_agent(spec: dict, *, env_name: str, can_walk: bool, has_loco: bool, runs: Path | str,
                       mode: Optional[str] = None, config: Optional[dict] = None,
-                      confirm: Optional[Callable[[str], bool]] = None, decider: Optional[Decider] = None) -> SkillAgent:
+                      confirm: Optional[Callable[[str], bool]] = None, decider: Optional[Decider] = None,
+                      first_motion: Optional[Callable[[str], bool]] = None) -> SkillAgent:
     """The runner for one skill run (``skill_spec``): the model of configs/model.json (or ``decider``),
     the robot's tools this env and the skill allow, recorded under ``runs`` with its work/ folder."""
     from g1.agent.demos import load_demos
@@ -459,9 +472,9 @@ def build_skill_agent(spec: dict, *, env_name: str, can_walk: bool, has_loco: bo
         decider = VLMDecider.from_env(demos=demos)
     robot_menu = menu(can_walk, has_loco, hears=spec["hears"], turns_waist=spec["turns_waist"])
     agent = SkillAgent(skill, spec, decider, robot_menu, work=Path("."), confirm=confirm, can_walk=can_walk,
-                       has_loco=has_loco, step_timeout=AGENT_SETTINGS["step_timeout_s"])
+                       has_loco=has_loco, first_motion=first_motion, step_timeout=AGENT_SETTINGS["step_timeout_s"])
     record = {**(config or {}), "model": decider.settings(), **agent.context.record(), "demos": decider.demos_record(),
-              "skill": {"name": skill.name, "files_sha256": files_sha256(skill.dir), "source": skill.source}}
+              "skill": {"name": skill.name, "version": safeguards.version(skill), "source": skill.source}}
     agent.recorder = EpisodeWriter(runs, env=env_name, instruction=spec["instruction"], model=decider.model,
                                    config=record, task=skill.name, mode=mode, max_decisions=spec["max_decisions"])
     agent.work = agent.recorder.dir / WORK

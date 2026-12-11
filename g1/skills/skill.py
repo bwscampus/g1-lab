@@ -93,9 +93,6 @@ CONFIG_SCHEMA = {
         "hears": _TASK["hears"],
         "camera": {"type": "boolean", "description": "every observation carries a fresh head-camera image (default: "
                                                      "yes for this robot's skills, no for imported ones)"},
-        "network": {"enum": ["none", "robot"], "default": "none",
-                    "description": "its commands' network: none (the default), or robot: they talk to the robot "
-                                   "themselves (DDS); the model API is never theirs to call"},
         "session": _TASK["session"],
         "notes": _TASK["notes"],
         "source": {"type": "object", "additionalProperties": False, "required": ["url", "commit", "path", "imported"],
