@@ -47,9 +47,10 @@ from g1.session import MODES, Command
 HISTORY = Path.home() / ".g1_history"
 
 COMMANDS: dict[str, tuple[str, str]] = {
-    "skills": ("/skills", "the built-ins, routines and tasks this mode allows"),
+    "skills": ("/skills", "the built-ins, routines, tasks and skills this mode allows"),
     "routine": ("/routine NAME", "play a routine now"),
     "task": ("/task NAME [WHAT]", "run a task now (WHAT fills its slot: /task point_at water bottle)"),
+    "skill": ("/skill NAME [REQUEST]", "run a skill from skills/ now; REQUEST is what it is asked (fills its slot)"),
     "move": ("/move ID|NAME", "play a built-in move now (standing)"),
     "say": ("/say TEXT", "the robot says it"),
     "lesson": ("/lesson [NAME [SECTION]]", "teach a lesson from lessons/NAME/lesson.md (from SECTION); then type next, back, repeat, pause, resume, stop; none: list"),
@@ -92,7 +93,7 @@ def parse(line: str) -> Command:
         if not rest:
             raise ParseError(f"usage: {usage}")
         return Command(name, text=rest)
-    if name == "task":                             # the rest of the line is the task's slot, as typed
+    if name in ("task", "skill"):                  # the rest of the line is the slot or the request, as typed
         task, _, what = rest.partition(" ")
         if not task:
             raise ParseError(f"usage: {usage}")
@@ -174,6 +175,10 @@ class Console:
             answer.append(text.strip().lower())
             done.set()
             return True
+
+    def cancel_confirm(self) -> bool:
+        """Clear any pending y/N prompt as 'no' (e.g. when the skill that asked it was stopped)."""
+        return self._answer("n")
 
     @property
     def asking(self) -> bool:
@@ -289,6 +294,8 @@ def completions(console: Console, text: str) -> list[tuple[str, str]]:
         options = {n: r.notes for n, r in s.routines.items() if s.why_not("routine", n, fsm=False) is None}
     elif head == "task":
         options = {n: t.instruction for n, t in s.tasks.items() if s.why_not("task", n, fsm=False) is None}
+    elif head == "skill":
+        options = {n: k.description for n, k in s.skill_info.items() if s.why_not("skill", n, fsm=False) is None}
     elif head == "move":
         options = {m["name"]: f"built-in {mid}" for mid, m in s.menu.items() if s.why_not("move", str(mid), fsm=False) is None}
     elif head == "lesson":
@@ -394,15 +401,17 @@ def quit_on_signals(console: Console) -> None:
             signal.signal(sig, lambda signum, frame: console.request_quit(signal.Signals(signum).name))
 
 
-def session_scene(names) -> dict:
-    """The twin's room for ``g1 start --sim``: the scene of the session's tasks (``names``), every object
-    they place (by name; where the first task puts it, if two disagree) and the first one's start. No
-    success and no voices: each run brings its own (the twin's Begin)."""
+def session_scene(names, skills=()) -> dict:
+    """The twin's room for ``g1 start --sim``: the scene of the session's tasks (``names``) and skills
+    (their twin.json), every object they place (by name; where the first puts it, if two disagree) and the
+    first one's start. No success and no voices: each run brings its own (the twin's Begin)."""
     from g1.agent.task import find, load_task
     from g1.envs.scene import parse_object
+    from g1.skills import skill as sk
     scene, objects, start, placed = "none", [], None, {}
-    for name in names:
-        t = load_task(find(name))
+    specs = [(name, load_task(find(name))) for name in names]
+    specs += [(name, {"scene": "none", "objects": [], **sk.load_skill(sk.find(name)).twin}) for name in skills]
+    for name, t in specs:
         if t["scene"] == "room":
             scene = "room"
         for spec in t["objects"]:
@@ -430,17 +439,17 @@ def open_session(mode: str, *, sim: bool, stack, iface: Optional[str] = None, kn
     from g1.envs.link import dds_domain
     from g1.envs.moves import connect
     from g1.microphone import subscribe
-    from g1.session import Session, robot_runner, routine_menu, talk_menu, task_menu
+    from g1.session import Session, robot_runner, routine_menu, skill_menu, talk_menu, task_menu
     from g1.vlm import VLMClient
     verbose = os.environ.get("G1_VERBOSE", "") not in ("", "0")
-    routines, tasks = routine_menu(), task_menu()
+    routines, tasks, skills = routine_menu(), task_menu(), skill_menu()
     twin = None
     if sim:
         from g1.twin.main import TwinProcess
         from g1.twin.onboard import FSM_LOCKED_STAND
         window = os.environ.get("G1_TWIN_HEADLESS", "") in ("", "0")     # headless: tests only
         twin = stack.enter_context(TwinProcess(
-            session_scene(tasks), mode=mode, viewer=window, camera=True, laptop_audio=True,
+            session_scene(tasks, skills), mode=mode, viewer=window, camera=True, laptop_audio=True,
             fsm=None if mode == "gantry" else FSM_LOCKED_STAND))         # gantry: limp on the rope (1)
         iface, domain = twin.iface, twin.domain
     else:
@@ -510,7 +519,7 @@ def open_session(mode: str, *, sim: bool, stack, iface: Optional[str] = None, kn
     if why_not_live is not None and VOICE_SETTINGS["engine"] != "unitree":
         print(f"warning: the live voice cannot connect ({why_not_live}): the robot's own speech recognition and "
               "TtsMaker until that is fixed")
-    session = Session(mic, audio, moves, model, menu, mode=mode, routines=routines, tasks=tasks,
+    session = Session(mic, audio, moves, model, menu, mode=mode, routines=routines, tasks=tasks, skills=skills,
                       runner=robot_runner(sim=sim, twin=twin), verbose=verbose, camera_factory=open_camera,
                       viewer_factory=view, lidar_factory=None if sim else lidar,    # the twin has no lidar
                       status_probe=status, knowledge=knowledge, voice_factory=voice_factory,

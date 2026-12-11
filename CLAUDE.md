@@ -33,7 +33,10 @@ Run it with `--sim` before the robot for anything new.
 - **skill** — a folder in Unitree RobotSkills' structure (`skills/<robot>-<task>/SKILL.md`, the Agent Skills
   standard; `g1/skills/skill.py`), coming back as the one shape for tasks and routines (ALE-13, approved by
   the user 2026-12-11; tasks and routines convert in its phase 4). Its dependencies live in its own venv and its
-  code runs in its own process, never imported into g1-lab's (so the no-OpenCV rule holds here).
+  code runs in its own process, never imported into g1-lab's (so the no-OpenCV rule holds here). g1 start's
+  `/skill NAME [REQUEST]` runs one (`g1/skills/runner.py`): its model moves the robot only through `g1 tool` lines,
+  which run as the agent runs any tool (dry-run, settle, feedback); a skill's scripts run in an OS sandbox
+  (`skill_sandbox`: required) with no network, writing only to the run's `work/`, ended with their process group.
 - Retired, do not reintroduce: *policy* (until a trained closed-loop controller exists),
   *primitive*, *goal*, a catalog file, a tool that servos on vision, a per-tool timeout.
 - **policy** returns once g1-training produces a trained one: `g1 run` will load it (today `g1 run` plays routines).
@@ -55,7 +58,7 @@ g1 start --mode standing|gantry [--sim]   # the main entry point: one interactiv
                                      # (the live voice: GPT-Live on the raw mic, Sol deciding; else rt/audio_msg) and you type:
                                      # plain text is chat (as if said); the model answers or
                                      # chooses a built-in (5xx/6xx move; standing only; it never walks), a routine or a task
-                                     # (model-chosen ones confirmed y/N). /routine /task /move /say call one directly; /lesson NAME [N]
+                                     # (model-chosen ones confirmed y/N). /routine /task /skill /move /say call one directly; /lesson NAME [N]
                                      # teaches lessons/NAME/lesson.md (not a skill: the model only talks meanwhile);
                                      # /skills /mode /fsm /mic /speaker /voice /camera /lidar /memory /soul /save /status /stop /help /exit.
                                      # /status: read-only, link ok / robot refuses / no link. /lidar on: SLAM mapping with a live 3D view
@@ -113,7 +116,11 @@ g1/twin/           assets (g1 twin fetch), model (unitree_mujoco G1 + head camer
                    bridge (DDS servers + rt/lowstate + rt/arm_sdk + rt/audio_msg), shm (camera frames), main (TwinProcess, serve, fetch)
 g1/skills/         skill (the format: SKILL.md frontmatter, g1.json, what this G1 refuses: Skill.refusal), importer
                    (g1 skill import: fetch, validate, copy, pin), venv (each skill's own venv; run: its own process
-                   group, no g1-lab secrets), cli (g1 skill)
+                   group, no g1-lab secrets), cli (g1 skill); the runner (/skill, docs/skill-runner.md): runner
+                   (SkillAgent: the agent's decision step with read_file, run, view_image, say, ask, done, give_up;
+                   skill_spec), commands (what run may start: g1 tool, the skill's own files; else refused), gtool
+                   (g1 tool NAME --arg v: the robot's tools as a line), sandbox (bubblewrap | sandbox-exec: no network,
+                   writes only to the run's work/)
 g1/camera.py       Frame, Camera (+subscribe), DirCamera, WebRTCCamera (from a laptop), DirectCamera (on the robot's
                    Jetson: the video hub's multicast, hardware decode), ShmCamera (the twin's), Viewer (--view)
 g1/lidar.py        Scan (points N x 4 in m + the 4x4 pose), points_from_cloud2, MapAccumulator, write_pcd,

@@ -51,7 +51,8 @@ def _stamp(skill: Skill, extra: Sequence[str]) -> str:
 
 
 def ensure_venv(skill: Skill, extra: Sequence[str] = (), *, out: Callable[[str], None] = print,
-                timeout: float = INSTALL_TIMEOUT) -> Path:
+                timeout: float = INSTALL_TIMEOUT,
+                started: Optional[Callable[[subprocess.Popen], None]] = None) -> Path:
     """The skill's venv Python, built or rebuilt first when its requirements (or ``extra``) changed."""
     d = venv_dir(skill)
     stamp = _stamp(skill, extra)
@@ -73,12 +74,19 @@ def ensure_venv(skill: Skill, extra: Sequence[str] = (), *, out: Callable[[str],
             steps.append([str(d / "bin" / "python"), "-m", "pip", "install", "--quiet", *packages])
     env = clean_env()                       # its build hooks run without g1-lab's secrets too
     for argv in steps:
-        try:
-            r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, cwd=skill.dir, env=env)
-        except subprocess.TimeoutExpired:
-            raise VenvError(f"{skill.name}: {' '.join(argv[:3])} took longer than {timeout:.0f} s") from None
-        if r.returncode != 0:
-            raise VenvError(f"{skill.name}: {' '.join(argv[:3])} failed: {(r.stderr or r.stdout).strip()[-2000:]}")
+        if started is None:
+            try:
+                r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, cwd=skill.dir, env=env)
+            except subprocess.TimeoutExpired:
+                raise VenvError(f"{skill.name}: {' '.join(argv[:3])} took longer than {timeout:.0f} s") from None
+            if r.returncode != 0:
+                raise VenvError(f"{skill.name}: {' '.join(argv[:3])} failed: {(r.stderr or r.stdout).strip()[-2000:]}")
+        else:
+            r = run(skill, argv, cwd=skill.dir, timeout=timeout, env=env, started=started)
+            if r.timed_out:
+                raise VenvError(f"{skill.name}: {' '.join(argv[:3])} took longer than {timeout:.0f} s")
+            if r.returncode != 0:
+                raise VenvError(f"{skill.name}: {' '.join(argv[:3])} failed: {(r.stderr or r.stdout).strip()[-2000:]}")
     (d / STAMP).write_text(stamp + "\n")
     return python(skill)
 
@@ -145,12 +153,16 @@ def kill_group(proc: subprocess.Popen, grace: float = KILL_GRACE) -> None:
         pass
 
 
-def run(skill: Skill, argv: Sequence[str], *, cwd: Path, timeout: float, env: Optional[dict] = None) -> Finished:
+def run(skill: Skill, argv: Sequence[str], *, cwd: Path, timeout: float, env: Optional[dict] = None,
+        started: Optional[Callable[[subprocess.Popen], None]] = None) -> Finished:
     """``argv`` in the skill's own process group with its environment; on a timeout or Ctrl-C the
-    whole group is ended before this returns (or re-raises)."""
+    whole group is ended before this returns (or re-raises). ``started`` gets the process (to end it
+    from elsewhere: ``kill_group``)."""
     proc = subprocess.Popen(list(argv), cwd=cwd, env=env if env is not None else skill_env(skill),
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, start_new_session=True)
+                            text=True, errors="replace", start_new_session=True)
+    if started is not None:
+        started(proc)
     try:
         out, err = proc.communicate(timeout=timeout)
         return Finished(list(argv), proc.returncode, out, err)

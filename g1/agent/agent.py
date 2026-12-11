@@ -277,11 +277,12 @@ class Agent(Runnable):
         return self._to_handback(t, "failed", error, reason)
 
     # -- the record ---------------------------------------------------------------------
-    def _write(self, image=None) -> None:
+    def _write(self, image=None, attachments=None) -> None:
         if self.recorder is not None and self._rec is not None:
-            self.recorder.step(self._rec, image)
+            self.recorder.step(self._rec, image, attachments)
 
-    def _open(self, t: float, obs: Obs, frame, sent: Optional[tuple]) -> None:
+    def _open(self, t: float, obs: Obs, frame, sent: Optional[tuple],
+              attachments: Optional[dict] = None, attached_meta: Optional[list] = None) -> None:
         """A new step: one query, numbered as its request (step_NNNN is request NNNN)."""
         self._rec = {
             "step": self._request_id, "decision": self._env_step, "attempt": self._attempt,
@@ -292,9 +293,10 @@ class Agent(Runnable):
                 "age_s": float(obs.frame_age), "shape": list(frame.image.shape),
                 "sent": {"width": sent[0], "height": sent[1], "jpeg_quality": AGENT_SETTINGS["jpeg_quality"]}},
             "frame_error": None if frame is not None else (self._previous or {}).get("error"),
+            **({"attachments": attached_meta} if attached_meta else {}),
             "query": None, "response": None, "action": None, "result": None, "sdk_calls": []}
         self.steps.append(self._rec)
-        self._write(None if frame is None else frame.image)
+        self._write(None if frame is None else frame.image, attachments)
 
     def _finish(self, t: float, result: Optional[dict] = None) -> None:
         """The step's end, with its result: what the host reports about it, in full."""
@@ -334,6 +336,15 @@ class Agent(Runnable):
             images_meta = [{"name": "head", "width": int(w), "height": int(h),
                             "captured_age_s": float(obs.frame_age)}]
             images = {"head": frame.image}
+        next_id = self._request_id + 1
+        image_files, archived, attached_meta = {}, {}, []
+        for idx, (name, image) in enumerate(self._attachments().items(), 1):
+            fname = f"step_{next_id:04d}_attach_{idx}.png"
+            images[name] = image
+            image_files[name] = fname
+            archived[fname] = image
+            attached_meta.append({"name": name, "image": fname, "shape": list(image.shape)})
+            images_meta.append({"name": name, "width": int(image.shape[1]), "height": int(image.shape[0])})
         extra = {"env_step": self._env_step, "decisions_left": self.max_decisions - self._env_step,
                  "can_walk": self.can_walk}
         if self._attempt:
@@ -345,15 +356,21 @@ class Agent(Runnable):
             if mic is not None:
                 self._heard_seq = mic.seq
         text = observation(self.instruction, self._state_payload(obs), images_meta, extra, self._previous, heard=heard)
-        self._request_id += 1
+        self._request_id = next_id
         self._turn = AgentTurn(text, images, request_id=self._request_id, step=self._env_step,
                                frame_seq=None if frame is None else frame.seq,
-                               frame_stamp=None if frame is None else frame.stamp)
+                               frame_stamp=None if frame is None else frame.stamp,
+                               image_files=image_files)
         self._observe_prep = time.perf_counter() - t0
-        self._open(t, obs, frame, None if frame is None else (int(w), int(h)))
+        self._open(t, obs, frame, None if frame is None else (int(w), int(h)),
+                   attachments=archived or None, attached_meta=attached_meta or None)
         self._wall0 = time.monotonic()
         if not self.decider.request(self._turn):
             self._say("decider busy; will retry")
+
+    def _attachments(self) -> dict:
+        """Images the next observation carries besides the head camera's (none here)."""
+        return {}
 
     # -- feedback -------------------------------------------------------------------------
     def _settle_report(self) -> dict:
@@ -560,6 +577,10 @@ class Agent(Runnable):
         self._rec["response"]["tool_call_id"] = d.call_id
         args = {k: v for k, v in d.arguments.items() if k != "note"}
         self._say(f"decision {self._env_step}: {d.name}({args}) — {d.note}")
+        return self._choose(t, obs, d)
+
+    def _choose(self, t: float, obs: Obs, d: Decision) -> Action:
+        """The chosen tool, built from its arguments: ended, answered or started."""
         try:
             tool = self.tools[d.name](**d.arguments)
             if hasattr(tool, "bind"):            # aimed from this turn's image (point_to)
@@ -573,6 +594,10 @@ class Agent(Runnable):
                 self.recorder.update(closing={k: v for k, v in d.arguments.items() if k != "note"})
             self._env_step += 1
             return self._to_handback(t, "give_up" if d.name == "give_up" else "completed")
+        return self._start(t, obs, d, tool)
+
+    def _start(self, t: float, obs: Obs, d: Decision, tool: Tool) -> Action:
+        """A query answered now, or a movement checked, dry-run and started (``d`` chose it)."""
         if tool.kind == "query":
             try:
                 verdict = tool.query(self._cmd, self.joints, view=self._view)

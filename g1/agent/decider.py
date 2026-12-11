@@ -73,6 +73,7 @@ class AgentTurn:
     step: int = 0
     frame_seq: Optional[int] = None
     frame_stamp: Optional[float] = None
+    image_files: dict[str, str] = field(default_factory=dict)     # attachment name -> archived PNG filename
 
 
 @dataclass
@@ -209,15 +210,8 @@ def observation(instruction: str, state: dict, images: list[dict], extra: dict,
     return json.dumps(_rounded(payload), ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-def instructions(context_menu: Sequence[type[Tool]], *, can_walk: bool, max_decisions: int,
-                 safety_notes: Sequence[str] = ()) -> str:
-    """The system prompt, once per run: the robot's conventions, the task's rules, the
-    reply rules, the tool catalog as bullets and, appended, as JSON. Nothing about the world:
-    the model learns that only from the camera."""
-    notes = ""
-    if safety_notes:
-        lines = "\n".join(f"- {n.strip()}" for n in safety_notes)
-        notes = f"\nRules for this task:\n{lines}\n"
+def conventions(context_menu: Sequence[type[Tool]], *, can_walk: bool) -> str:
+    """The robot and its camera, as every prompt that drives it states them (a task's, a skill's)."""
     walk = ("Walking tools drive the base; they are offered because the base may be driven now."
             if can_walk else
             "The base cannot be driven in this run, so no walking tools are offered: search by looking.")
@@ -234,14 +228,26 @@ Joints arm_path may command (radians; the stand pose is where every run starts a
 {rows}
 - Conventions verified on the model: elbow 0 is a 90-degree bend with the forearm forward, about 1.57 is a straight arm, more negative bends the forearm up; shoulder_roll +1.57 (left) / -1.57 (right) with shoulder_pitch 0 and elbow 1.47 is a T-pose; wrist_roll -1.57 (left) / +1.57 (right) turns the palms up; shoulder_pitch -1.57 with elbow 1.57 holds a straight arm level and forward; waist_yaw positive looks LEFT.
 """
-    text = f"""You control a Unitree G1 humanoid robot through a small set of tools, one decision per turn.
-
-Robot and camera conventions:
+    return f"""Robot and camera conventions:
 - {NUM_JOINTS} joints in DDS order (legs 0-11, waist 12-14, left arm 15-21, right arm 22-28), radians. state.joint_pos, joint_vel and joint_torque are measured at the observation time. The host commands only the waist and arms (arm_sdk) and, for walking tools, the base velocity (LocoClient); the legs balance on their own.
 - One forward head camera (RGB, no depth) on the torso, pointing {pitch:.0f} degrees down: the floor 1-3 m ahead fills the lower half of the image, and the image spans about {fov_h:.0f} degrees horizontally. Pixel positions are not metric distances; judge distance from apparent size and from where an object meets the floor.
 - +yaw is LEFT (counter-clockwise). state.base_pose_cmd is the dead-reckoned [x forward, y left, yaw degrees] since the start, integrated from the commands sent (where the base actually is can differ; judge from the image). state.waist_yaw_deg is where the camera looks relative to the feet.
 - {walk}
-{joints}{notes}
+{joints}"""
+
+
+def instructions(context_menu: Sequence[type[Tool]], *, can_walk: bool, max_decisions: int,
+                 safety_notes: Sequence[str] = ()) -> str:
+    """The system prompt, once per run: the robot's conventions, the task's rules, the
+    reply rules, the tool catalog as bullets and, appended, as JSON. Nothing about the world:
+    the model learns that only from the camera."""
+    notes = ""
+    if safety_notes:
+        lines = "\n".join(f"- {n.strip()}" for n in safety_notes)
+        notes = f"\nRules for this task:\n{lines}\n"
+    text = f"""You control a Unitree G1 humanoid robot through a small set of tools, one decision per turn.
+
+{conventions(context_menu, can_walk=can_walk)}{notes}
 Call exactly one tool per turn (the tools and their arguments come with this request). The host runs the whole tool, waits for the joints to settle, then supplies a fresh observation whose previous_result reports what happened.
 
 Every movement tool requires a note: 1-2 short sentences stating the current visual evidence and the purpose of this action. Keep failure causes when relevant; do not repeat numbers, history, tool mechanics or these rules. Use only the selected tool's arguments, within their ranges.
@@ -321,6 +327,10 @@ class Decider(Worker[AgentTurn, Decision]):
         return {"ids": [], "text": ""}
 
 
+def _recorded_image(source: int | str) -> str:
+    return source if isinstance(source, str) else f"step_{source:04d}.png"
+
+
 class VLMDecider(Decider):
     """Asks the vision-language model (Hugging Face or OpenRouter, see ``g1/vlm.py``), keeping
     the conversation."""
@@ -341,7 +351,8 @@ class VLMDecider(Decider):
         self.history_full_turns = max(1, int(history_full_turns))
         self.fresh_turns = fresh_turns
         self._turns: list[dict] = []          # {"user": msg, "assistant": msg | None, "image_at": int | None}
-        self._image_step: dict[int, int] = {}   # id(image block) -> the request (= step file) it came from
+        self._image_step: dict[int, int | str] = {}   # id(image block) -> the request (= step file) it came from,
+                                                      # or the file an attached image was read from
         # In-context demos (g1/agent/demos.py), rendered once: the same blocks head every request,
         # so the prefix stays stable (and cacheable); recorded once in config.json, not per step.
         from g1.agent.demos import render
@@ -394,7 +405,7 @@ class VLMDecider(Decider):
             blocks.append({"type": "text", "text": f"Camera image: {name}"})
             image_at = len(blocks)
             part = image_part(image, self.max_width)
-            self._image_step[id(part)] = turn.request_id
+            self._image_step[id(part)] = turn.request_id if name == "head" else turn.image_files.get(name, name)
             blocks.append(part)
         return {"role": "user", "content": blocks}, image_at
 
@@ -406,9 +417,12 @@ class VLMDecider(Decider):
             return
         live = [t for t in self._turns if t["image_at"] is not None]
         for t in live[:max(0, len(live) + incoming - self.live_image_window)]:
-            i = t["image_at"]
-            content = list(t["user"]["content"])
-            del content[i - 1:i + 1]         # the "Camera image:" label and the image itself
+            content = []
+            for b in t["user"]["content"]:   # every image and the "Camera image:" label before it
+                if b.get("type") == "image_url":
+                    content.pop()
+                else:
+                    content.append(b)
             content.append({"type": "text", "text": "(camera image omitted from history)"})
             t["user"] = {"role": "user", "content": content}    # a new message: what was sent stays as sent
             t["image_at"] = None
@@ -473,7 +487,7 @@ class VLMDecider(Decider):
                         marked = True
                     continue
                 blocks.append(b if b["type"] == "text" else
-                              {"type": "image", "image": f"step_{self._image_step.get(id(b), 0):04d}.png"})
+                              {"type": "image", "image": _recorded_image(self._image_step.get(id(b), 0))})
             return {"role": msg["role"], "content": blocks}
         return [strip(m) for m in msgs]
 

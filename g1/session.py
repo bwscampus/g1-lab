@@ -279,6 +279,31 @@ class TaskInfo:
     fill: dict = field(default_factory=dict)   # its slots: {"object": {"note": ..., "default": ...}}
 
 
+@dataclass
+class SkillInfo:
+    description: str
+    modes: tuple = MODES
+    refusal: Optional[str] = None       # why this G1 cannot run it (its body: grippers, wrist cameras, ...)
+    hears: bool = False
+    fill: dict = field(default_factory=dict)
+
+
+def skill_menu() -> dict[str, SkillInfo]:
+    """The skills in skills/ (an invalid one is left out, with a warning; a refused one is kept, with why)."""
+    from g1.skills.skill import DIR, SkillError, load_skill, skill_names
+    out = {}
+    for name in skill_names():
+        try:
+            sk = load_skill(DIR / name)
+        except SkillError as e:
+            print(f"warning: skill {name} skipped: {e}")
+            continue
+        if sk.config.get("session", True):
+            out[name] = SkillInfo(sk.description, tuple(sk.modes), sk.refusal(), bool(sk.config.get("hears")),
+                                  dict(sk.config.get("fill") or {}))
+    return out
+
+
 def routine_menu() -> dict[str, RoutineInfo]:
     """The routines the session may play (a full-body one is left out)."""
     from g1 import routines
@@ -378,6 +403,11 @@ def tools(menu: dict[int, dict], routines: Optional[dict] = None, tasks: Optiona
     return out
 
 
+def _first(text: str) -> str:
+    """A description's first sentence."""
+    return re.split(r"(?<=[.!?])\s", text.strip(), maxsplit=1)[0]
+
+
 def _notes(r) -> str:
     return r.notes if isinstance(r, RoutineInfo) else str(r)
 
@@ -429,7 +459,7 @@ class Session:
     choosing for chat and speech. ``ui.confirm(question) -> bool`` asks y/N. The clock is injectable."""
 
     def __init__(self, mic, audio, moves: Moves, model, menu: dict[int, dict], *, mode: str = "standing",
-                 routines: Optional[dict] = None, tasks: Optional[dict] = None,
+                 routines: Optional[dict] = None, tasks: Optional[dict] = None, skills: Optional[dict] = None,
                  runner: Optional[Callable[..., dict]] = None, ui=None, verbose: bool = False,
                  sleep: Callable[[float], None] = time.sleep, now: Callable[[], float] = time.monotonic,
                  camera_factory: Optional[Callable[[str], Any]] = None, viewer_factory: Optional[Callable] = None,
@@ -442,6 +472,7 @@ class Session:
         self.mode = mode
         self.routines = {k: (v if isinstance(v, RoutineInfo) else RoutineInfo(str(v))) for k, v in (routines or {}).items()}
         self.tasks = {k: (v if isinstance(v, TaskInfo) else TaskInfo(str(v))) for k, v in (tasks or {}).items()}
+        self.skill_info = {k: (v if isinstance(v, SkillInfo) else SkillInfo(str(v))) for k, v in (skills or {}).items()}
         self.runner, self.ui = runner, ui or ScriptedUI()
         self.verbose, self.sleep, self.now = verbose, sleep, now
         self.camera_factory, self.viewer_factory = camera_factory, viewer_factory
@@ -460,7 +491,7 @@ class Session:
         self.viewer = None
         self.lidar = None
         self.history: list[dict] = []           # user / assistant text turns, newest last
-        self.counts = {"heard": 0, "typed": 0, "said": 0, "moves": 0, "routines": 0, "tasks": 0,
+        self.counts = {"heard": 0, "typed": 0, "said": 0, "moves": 0, "routines": 0, "tasks": 0, "skills": 0,
                        "stopped": 0, "refused": 0, "ignored": 0, "remembered": 0, "looked_up": 0, "looked": 0, "errors": 0}
         self._seq = mic.seq if mic is not None else 0
         # the live voice (g1/voice/): voice_factory(instructions, tools, on_event, muted=, speaker_on=, settings=) -> a
@@ -503,8 +534,13 @@ class Session:
         if kind == "task":
             if name not in self.tasks:
                 return f"no task {name!r} (/skills lists them)"
-        if kind in ("routine", "task"):
-            modes = (self.routines if kind == "routine" else self.tasks)[name].modes
+        if kind == "skill":
+            if name not in self.skill_info:
+                return f"no skill {name!r} (/skills lists them)"
+            if self.skill_info[name].refusal:
+                return self.skill_info[name].refusal
+        if kind in ("routine", "task", "skill"):
+            modes = {"routine": self.routines, "task": self.tasks, "skill": self.skill_info}[kind][name].modes
             if self.mode not in modes:
                 return f"{kind} {name} runs in {' and '.join(modes)} mode only: /mode {modes[0]}"
             if self.runner is None:
@@ -562,7 +598,11 @@ class Session:
             "routines": [f"/routine {n}  {r.notes}" for n, r in self.routines.items()
                          if self.why_not("routine", n, fsm=False) is None],
             "tasks": [f"/task {n}  {t.instruction}" for n, t in self.tasks.items() if self.why_not("task", n, fsm=False) is None],
+            "skills": [f"/skill {n}  {_first(k.description)}" for n, k in self.skill_info.items()
+                       if self.why_not("skill", n, fsm=False) is None],
         }
+        if not self.skill_info:
+            del groups["skills"]
         lines = [f"mode: {self.mode}"]
         for title, items in groups.items():
             lines.append(f"{title}:" + ("" if items else f" (none in {self.mode} mode)"))
@@ -1395,10 +1435,10 @@ class Session:
         return True
 
     def run_skill(self, kind: str, name: str, *, heard: str = "", say: str = "", chosen_by: str = "user",
-                  fill: Optional[dict] = None, quiet: bool = False) -> None:
+                  fill: Optional[dict] = None, quiet: bool = False, request: str = "") -> None:
         """One skill, the one way: checked against the mode, confirmed when the model chose a move,
         routine or task, run, and its result said. ``fill``: a task's slots (what to point at); each must be given."""
-        heard = heard or (f"/{kind} {name} " + " ".join((fill or {}).values())).strip()
+        heard = heard or (f"/{kind} {name} " + " ".join((fill or {}).values()) + request).strip()
         self._refresh_fsm()
         why = self.why_not(kind, name)
         if why is None and kind == "task":
@@ -1440,31 +1480,39 @@ class Session:
             finally:
                 self._return_to(caller)                  # a stored move ends in 802: back where it was called from
             return
-        self._run_on_robot(kind, name, heard, say, chosen_by, fill or {}, quiet)
+        self._run_on_robot(kind, name, heard, say, chosen_by, fill or {}, quiet, request)
 
     def _run_on_robot(self, kind: str, name: str, heard: str, say: str, chosen_by: str, fill: dict,
-                      quiet: bool = False) -> None:
-        """``quiet``: nothing said after it (a lesson's cue: the lesson goes on)."""
-        label = name + (f" ({', '.join(fill.values())})" if fill else "")
+                      quiet: bool = False, request: str = "") -> None:
+        """``quiet``: nothing said after it (a lesson's cue: the lesson goes on). ``request``: what a skill
+        is asked (the rest of the /skill line)."""
+        label = name + (f" ({', '.join(fill.values())})" if fill else f" ({request})" if request else "")
         instruction = ""
         if kind == "task":
             from g1.agent.task import fill_instruction
             instruction = fill_instruction(self.tasks[name].instruction, self.tasks[name].fill, fill)[0]
         what = (f"the {name} routine ({self.routines[name].notes})" if kind == "routine"
+                else f"the skill {name}: {_first(self.skill_info[name].description)}" if kind == "skill"
                 else f"the task {name}: {instruction}")
         default_say = (f"I will play my {name} routine." if kind == "routine"
+                       else f"I will run my {name} skill." if kind == "skill"
                        else f"I will {re.split(r'[.;]', instruction)[0]}.")
         if not self._confirm_skill(
             kind, name, heard, say, chosen_by, default_say,
             f"Start {what}? It takes over the arms ({self.mode} mode).",
         ):
             return
-        self.counts["routines" if kind == "routine" else "tasks"] += 1
+        self.counts[kind + "s"] += 1
         settings = {"microphone": self.mic, "camera_shared": self.camera, "speaker": self.speaker_on,
                     "loco_shared": getattr(self.moves, "loco", None), "audio_shared": self.audio}
-        run = ((lambda: self.runner(kind, name, self.mode, settings, fill=fill)) if fill
-               else (lambda: self.runner(kind, name, self.mode, settings)))
-        hears = kind == "task" and self.tasks[name].hears and self.mic is not None
+        if kind == "skill":
+            run = lambda: self.runner(kind, name, self.mode, settings, fill=fill or None, request=request,  # noqa: E731
+                                      confirm=self.ui.confirm)
+        else:
+            run = ((lambda: self.runner(kind, name, self.mode, settings, fill=fill)) if fill
+                   else (lambda: self.runner(kind, name, self.mode, settings)))
+        hears = ((kind == "task" and self.tasks[name].hears) or (kind == "skill" and self.skill_info[name].hears)) \
+            and self.mic is not None
         if hears:
             self.listening_task = name
             print(f"{name} listens: say or type \"stop\" to end it (Esc stops it at once)")
@@ -1482,6 +1530,9 @@ class Session:
                 self.speak(f"Sorry, I could not do the {name} {kind}.")
             return
         finally:
+            cancel = getattr(self.ui, "cancel_confirm", None)
+            if cancel is not None:
+                cancel()
             self.listening_task = ""
             if self.mic is not None:
                 self._seq = self.mic.seq                # what was said to the task is not chat afterwards
@@ -1494,7 +1545,7 @@ class Session:
             return
         if result.get("stopped"):
             self.speak("I stopped.")
-        elif kind == "task" and result.get("summary"):
+        elif kind in ("task", "skill") and result.get("summary"):
             self.speak(str(result["summary"]))
         else:
             self.speak("Done." if result.get("ok") else "That did not go as planned.")
@@ -1799,6 +1850,8 @@ class Session:
             name = a[0] if a else ""
             slots = self.tasks[name].fill if name in self.tasks else {}
             self.run_skill(n, name, fill={k: cmd.text for k in slots} if slots else None)
+        elif n == "skill":
+            self.run_skill(n, a[0] if a else "", request=cmd.text)
         elif n == "move":
             self.run_skill("move", " ".join(a))
         elif n == "lesson":
@@ -1891,15 +1944,23 @@ class Session:
 
 
 def robot_runner(*, ask: bool = False, sim: bool = False, twin=None) -> Callable[..., dict]:
-    """Runs a routine or task on the robot through ``cli.run_once`` in the session's mode, with its
+    """Runs a routine, task or skill on the robot through ``cli.run_once`` in the session's mode, with its
     microphone and camera, kept unreviewed (no questions mid-session). ``sim``: on the session's
     ``twin`` (g1 start --sim), recorded and scored as a --sim run."""
-    def run(kind: str, name: str, mode: str, settings: dict, fill: Optional[dict] = None) -> dict:
+    def run(kind: str, name: str, mode: str, settings: dict, fill: Optional[dict] = None, request: str = "",
+            confirm: Optional[Callable[[str], bool]] = None) -> dict:
         from g1 import routines
         from g1.agent.task import find, load_task
         from g1.cli import run_once
-        spec = routines.run_spec(name) if kind == "routine" else load_task(find(name), fill=fill)
-        code, folder = run_once(spec, sim=sim, mode=mode, ask=ask, settings=settings, twin=twin)
+        extra = {}
+        if kind == "skill":
+            from g1.skills import skill as skills
+            from g1.skills.runner import skill_spec
+            spec = skill_spec(skills.load_skill(skills.find(name)), request=request, fill=fill)
+            extra["confirm"] = confirm
+        else:
+            spec = routines.run_spec(name) if kind == "routine" else load_task(find(name), fill=fill)
+        code, folder = run_once(spec, sim=sim, mode=mode, ask=ask, settings=settings, twin=twin, **extra)
         return result_of(code, folder)
     return run
 
