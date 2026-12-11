@@ -51,7 +51,10 @@ def seatbelt_profile(work: Path, network: bool, hide: Sequence[Path]) -> str:
              "(regex #\"^/dev/tty\") (regex #\"^/dev/fd/\"))"]
     if not network:
         lines += ["(deny network*)", "(allow network* (remote unix-socket))"]
-    lines += [f"(deny file-read* (literal {q(p)}))" for p in hide]
+    for p in hide:
+        kind = "subpath" if Path(p).is_dir() else "literal"
+        lines.append(f"(deny file-read* ({kind} {q(Path(p).resolve())}))")
+    lines.append(f"(allow file-read* (subpath {q(Path(work).resolve())}))")
     return "\n".join(lines)
 
 
@@ -61,14 +64,14 @@ def wrap(argv: Sequence[str], *, work: Path, network: bool = False, hide: Sequen
     kind = kind if kind is not None else available()
     policy = policy if policy is not None else limits.get("skill_sandbox")
     work = Path(work).resolve()
-    hidden = [Path(p) for p in hide if Path(p).exists()]
+    hidden = [Path(p).resolve() for p in hide if Path(p).exists()]
     if kind == "bwrap":
-        box = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-               "--bind", str(work), str(work), "--chdir", str(work), "--unshare-pid", "--die-with-parent"]
+        box = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
+        for p in hidden:
+            box += ["--tmpfs", str(p)] if p.is_dir() else ["--ro-bind", "/dev/null", str(p)]
+        box += ["--bind", str(work), str(work), "--chdir", str(work), "--unshare-pid", "--die-with-parent"]
         if not network:
             box.append("--unshare-net")
-        for p in hidden:
-            box += ["--ro-bind", "/dev/null", str(p)]
         return [*box, "--", *argv]
     if kind == "seatbelt":
         return [SEATBELT, "-p", seatbelt_profile(work, network, hidden), *argv]

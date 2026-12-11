@@ -101,11 +101,13 @@ class EpisodeWriter:
         self._submit(("summary",))
 
     # -- what the agent reports ----------------------------------------------------
-    def step(self, rec: dict, image: Optional[np.ndarray] = None) -> None:
-        """Write (or rewrite) one step file; ``image`` once, with the first write."""
+    def step(self, rec: dict, image: Optional[np.ndarray] = None,
+             attachments: Optional[dict[str, np.ndarray]] = None) -> None:
+        """Write (or rewrite) one step file; ``image`` and ``attachments`` once, with the first write."""
         self.summary["steps"] = max(self.summary["steps"], rec["step"])
+        copies = {k: np.array(v, copy=True) for k, v in attachments.items()} if attachments else None
         self._submit(("step", json.loads(json.dumps(rec, default=_plain)),
-                      None if image is None else np.array(image, copy=True)))
+                      None if image is None else np.array(image, copy=True), copies))
 
     def model_call(self, call: dict) -> None:
         """One model call's totals into the summary (the call itself is in its step file)."""
@@ -180,9 +182,12 @@ class EpisodeWriter:
     def _do(self, job: tuple) -> None:
         if job[0] == "step":
             d, image = job[1], job[2]
+            attachments = job[3] if len(job) > 3 else None
             name = f"step_{d['step']:04d}"
             if image is not None:
                 save_png(self.dir / f"{name}.png", image)
+            for fname, img in (attachments or {}).items():
+                save_png(self.dir / fname, img)
             _save(self.dir / f"{name}.json", d)
         self._write_summary()
 

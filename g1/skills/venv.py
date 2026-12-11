@@ -51,7 +51,8 @@ def _stamp(skill: Skill, extra: Sequence[str]) -> str:
 
 
 def ensure_venv(skill: Skill, extra: Sequence[str] = (), *, out: Callable[[str], None] = print,
-                timeout: float = INSTALL_TIMEOUT) -> Path:
+                timeout: float = INSTALL_TIMEOUT,
+                started: Optional[Callable[[subprocess.Popen], None]] = None) -> Path:
     """The skill's venv Python, built or rebuilt first when its requirements (or ``extra``) changed."""
     d = venv_dir(skill)
     stamp = _stamp(skill, extra)
@@ -73,12 +74,19 @@ def ensure_venv(skill: Skill, extra: Sequence[str] = (), *, out: Callable[[str],
             steps.append([str(d / "bin" / "python"), "-m", "pip", "install", "--quiet", *packages])
     env = clean_env()                       # its build hooks run without g1-lab's secrets too
     for argv in steps:
-        try:
-            r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, cwd=skill.dir, env=env)
-        except subprocess.TimeoutExpired:
-            raise VenvError(f"{skill.name}: {' '.join(argv[:3])} took longer than {timeout:.0f} s") from None
-        if r.returncode != 0:
-            raise VenvError(f"{skill.name}: {' '.join(argv[:3])} failed: {(r.stderr or r.stdout).strip()[-2000:]}")
+        if started is None:
+            try:
+                r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, cwd=skill.dir, env=env)
+            except subprocess.TimeoutExpired:
+                raise VenvError(f"{skill.name}: {' '.join(argv[:3])} took longer than {timeout:.0f} s") from None
+            if r.returncode != 0:
+                raise VenvError(f"{skill.name}: {' '.join(argv[:3])} failed: {(r.stderr or r.stdout).strip()[-2000:]}")
+        else:
+            r = run(skill, argv, cwd=skill.dir, timeout=timeout, env=env, started=started)
+            if r.timed_out:
+                raise VenvError(f"{skill.name}: {' '.join(argv[:3])} took longer than {timeout:.0f} s")
+            if r.returncode != 0:
+                raise VenvError(f"{skill.name}: {' '.join(argv[:3])} failed: {(r.stderr or r.stdout).strip()[-2000:]}")
     (d / STAMP).write_text(stamp + "\n")
     return python(skill)
 

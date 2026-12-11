@@ -145,9 +145,12 @@ def test_the_sandbox_commands(tmp_path):
     assert argv[:5] == ["bwrap", "--ro-bind", "/", "/", "--dev"] and "--unshare-net" in argv and argv[-2:] == ["--", "x"]
     assert ["--bind", str(w.resolve()), str(w.resolve())] == argv[argv.index("--bind"):argv.index("--bind") + 3]
     assert "--unshare-net" not in sandbox.wrap(["x"], work=w, kind="bwrap", network=True)
-    mac = sandbox.wrap(["x"], work=w, kind="seatbelt", hide=[w])
+    secret = tmp_path / ".env"
+    secret.write_text("k=v")
+    mac = sandbox.wrap(["x"], work=w, kind="seatbelt", hide=[secret, w])
     assert mac[:2] == [sandbox.SEATBELT, "-p"] and "(deny network*)" in mac[2] and f'(subpath "{w.resolve()}")' in mac[2]
-    assert f'(deny file-read* (literal "{w}"))' in mac[2] and mac[3:] == ["x"]
+    assert f'(deny file-read* (literal "{secret.resolve()}"))' in mac[2]
+    assert f'(deny file-read* (subpath "{w.resolve()}"))' in mac[2] and mac[3:] == ["x"]
     with pytest.raises(sandbox.SandboxUnavailable, match="install bubblewrap"):
         sandbox.wrap(["x"], work=w, kind="", policy="required")
     assert sandbox.wrap(["x"], work=w, kind="", policy="off") == ["x"]
@@ -286,3 +289,96 @@ def test_run_once_runs_a_skill_and_records_it_under_the_skill(skill, monkeypatch
                                                                 "done", "give_up"]
     row = json.loads((skill.dir / "results.jsonl").read_text().splitlines()[-1])
     assert row["model_outcome"] == "success" and row["decisions"] == 2
+
+
+def test_host_only_files_are_hidden_from_listing_read_file_and_scripts(skill, tmp_path):
+    from g1.skills.runner import listing
+    (skill.dir / "twin.json").write_text(json.dumps({"scene": "room", "objects": ["mug@1,1"]}))
+    (skill.dir / "results.jsonl").write_text('{"outcome":"success"}\n')
+    (skill.dir / "runs" / "old").mkdir(parents=True)
+    (skill.dir / "runs" / "old" / "secret.txt").write_text("prior run")
+    assert "twin.json" not in listing(skill) and "results.jsonl" not in listing(skill)
+    agent, dec, rec = agent_for(skill, [], tmp_path)
+    for bad in ("twin.json", "results.jsonl", "runs/old/secret.txt"):
+        with pytest.raises(ValueError, match="host-only"):
+            agent._resolve(bad)
+    if BOXED:
+        work = skill.dir / "runs" / "current" / "work"
+        work.mkdir(parents=True)
+        (work / "ok.txt").write_text("yes")
+        from g1.skills.runner import HOST_ONLY
+        hide = (*sandbox.SECRET_FILES, *(skill.dir / n for n in HOST_ONLY))
+        code = ("import pathlib, sys; d=pathlib.Path(sys.argv[1]); "
+                "print((d/'runs'/'old'/'secret.txt').exists(), pathlib.Path('ok.txt').read_text()); "
+                "print('twin:', (d/'twin.json').read_text())")
+        argv = sandbox.wrap(["python3", "-c", code, str(skill.dir)], work=work, hide=hide)
+        import subprocess
+        r = subprocess.run(argv, capture_output=True, text=True)
+        assert "False yes" in r.stdout and "mug@1,1" not in r.stdout
+
+
+def test_attached_images_are_archived_immutably_per_step(skill, tmp_path):
+    from g1.core import images as img_io
+    from g1.agent.decider import AgentTurn, VLMDecider
+    agent, dec, rec = agent_for(skill, [], tmp_path)
+    first = np.full((4, 4, 3), [200, 10, 10], dtype=np.uint8)
+    second = np.full((4, 4, 3), [10, 200, 10], dtype=np.uint8)
+    img_io.write_png(agent.work / "out.png", first)
+    agent._view_image("work/out.png")
+    next_id = 1
+    fname = f"step_{next_id:04d}_attach_1.png"
+    turn = AgentTurn("{}", {"work/out.png": first}, request_id=next_id, image_files={"work/out.png": fname})
+    vlm = VLMDecider(client=None)
+    vlm.start(agent.context)
+    msg, _ = vlm._user_message(turn)
+    stripped = vlm.as_recorded([msg])
+    assert any(b.get("image") == fname for b in stripped[0]["content"])
+    rec.step({"step": next_id}, attachments={fname: first})
+    img_io.write_png(agent.work / "out.png", second)
+    assert np.array_equal(img_io.read_rgb(rec.dir / fname)[0, 0], [200, 10, 10])
+
+
+def test_stopping_during_venv_install_prevents_script_launch(skill, tmp_path, monkeypatch):
+    import threading
+    from g1.skills import commands, venv
+    agent, dec, rec = agent_for(skill, [], tmp_path)
+    entered, release = threading.Event(), threading.Event()
+    launched = []
+
+    def slow_ensure(sk, **kw):
+        entered.set()
+        release.wait(timeout=5.0)
+        return venv.python(sk)
+
+    monkeypatch.setattr(venv, "ensure_venv", slow_ensure)
+    monkeypatch.setattr(venv, "run", lambda *a, **k: launched.append(a))
+    cmd = commands.Script([str(venv.python(skill)), str(skill.dir / "scripts/hello.py")])
+    t = threading.Thread(target=agent._execute, args=(cmd, cmd.argv, "scripts/hello.py"))
+    t.start()
+    assert entered.wait(timeout=2.0)
+    agent._stopped.set()
+    release.set()
+    t.join(timeout=5.0)
+    assert not launched
+
+
+def test_stopping_a_skill_clears_a_pending_console_confirmation(skill, tmp_path):
+    import threading
+    from g1.console import Console
+    from tests.test_session import make
+    s, _, _ = make()
+    console = Console(s, out=lambda *a: None)
+    agent, dec, rec = agent_for(skill, [], tmp_path, confirm=console.confirm)
+    ans = []
+    t = threading.Thread(target=lambda: ans.append(agent._ask("Proceed?")))
+    t.start()
+    for _ in range(100):
+        if console.asking:
+            break
+        import time
+        time.sleep(0.01)
+    assert console.asking
+    agent._env_step = 0
+    agent.on_interrupt("ctrl_c")
+    t.join(timeout=2.0)
+    assert not console.asking and ans and ans[0]["answer"] == "no"

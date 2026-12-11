@@ -176,6 +176,10 @@ class Console:
             done.set()
             return True
 
+    def cancel_confirm(self) -> bool:
+        """Clear any pending y/N prompt as 'no' (e.g. when the skill that asked it was stopped)."""
+        return self._answer("n")
+
     @property
     def asking(self) -> bool:
         return self._pending is not None

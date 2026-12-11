@@ -98,9 +98,14 @@ def runner_menu() -> list[type[Tool]]:
     return [*RUNNER_TOOLS, TOOLS["say"], TOOLS["done"], TOOLS["give_up"]]
 
 
+HOST_ONLY = ("twin.json", "results.jsonl", "passes.json", "runs", "demos")
+MODEL_BLOCKED = (*HOST_ONLY, ".venv", ".git")
+
+
 def listing(skill: Skill) -> list[str]:
-    """The skill's files (its venv, runs and caches left out), for the prompt."""
-    files = sorted(p.relative_to(skill.dir).as_posix() for p in skill_files(skill.dir))
+    """The skill's files (host-only files, its venv, runs and caches left out), for the prompt."""
+    files = sorted(p.relative_to(skill.dir).as_posix() for p in skill_files(skill.dir)
+                   if p.relative_to(skill.dir).parts[0] not in MODEL_BLOCKED)
     return files[:LISTING_MAX] + ([f"... and {len(files) - LISTING_MAX} more"] if len(files) > LISTING_MAX else [])
 
 
@@ -226,6 +231,8 @@ class SkillAgent(Agent):
                                     function_schemas(tools), tuple(tools))
         self._job: Optional[_Job] = None
         self._proc = None
+        self._proc_lock = threading.Lock()
+        self._stopped = threading.Event()
         self._attached: dict = {}
 
     # -- the loop: two more holds, and no camera for a skill that does not see -------------------------
@@ -251,9 +258,26 @@ class SkillAgent(Agent):
         self._end_process()
         super().close()
 
+    def _register_proc(self, proc) -> None:
+        with self._proc_lock:
+            if self._stopped.is_set():
+                venv.kill_group(proc)
+                return
+            self._proc = proc
+
     def _end_process(self) -> None:
-        if self._proc is not None and self._proc.poll() is None:
-            venv.kill_group(self._proc)
+        self._stopped.set()
+        cancel = getattr(self.confirm, "cancel", None) or getattr(
+            getattr(self.confirm, "__self__", None), "cancel_confirm", None
+        )
+        if cancel is not None:
+            cancel()
+        with self._proc_lock:
+            proc, self._proc = self._proc, None
+        if proc is not None and proc.poll() is None:
+            venv.kill_group(proc)
+        if self._job is not None:
+            self._job._thread.join(timeout=venv.KILL_GRACE + 1.0)
 
     def _attachments(self) -> dict:
         out, self._attached = self._attached, {}
@@ -301,13 +325,18 @@ class SkillAgent(Agent):
         rel = Path(path)
         if rel.is_absolute():
             raise ValueError(f"{path}: give a path relative to the skill's folder (work/... for this run's files)")
-        if rel.parts[:1] == (WORK,):
+        in_work = rel.parts[:1] == (WORK,)
+        if in_work:
             base, rel = self.work.resolve(), Path(*rel.parts[1:]) if len(rel.parts) > 1 else Path(".")
         else:
             base = self.skill.dir.resolve()
         p = (base / rel).resolve()
         if not p.is_relative_to(base):
             raise ValueError(f"{path}: outside the skill's folder and work/")
+        if not in_work:
+            head = p.relative_to(base).parts[:1]
+            if head and head[0] in MODEL_BLOCKED:
+                raise ValueError(f"{path}: host-only file (not readable by the model)")
         if not p.is_file():
             raise ValueError(f"{path}: no such file")
         return p
@@ -355,8 +384,9 @@ class SkillAgent(Agent):
             return self._reject(t, obs, "run", f"command_refused: {cmd.reason}", raw=d.raw, arguments=d.arguments)
         if isinstance(cmd, commands.G1Tool):
             return self._g1_tool(t, obs, d, cmd.argv)
+        hide = (*sandbox.SECRET_FILES, *(self.skill.dir / n for n in HOST_ONLY))
         try:
-            argv = sandbox.wrap(cmd.argv, work=self.work, network=self.network)
+            argv = sandbox.wrap(cmd.argv, work=self.work, network=self.network, hide=hide)
         except sandbox.SandboxUnavailable as e:
             return self._reject(t, obs, "run", f"command_refused: {e}", raw=d.raw, arguments=d.arguments)
         return self._background(t, d, lambda: self._execute(cmd, argv, line))
@@ -382,16 +412,24 @@ class SkillAgent(Agent):
         return self._start(t, obs, chosen, tool)
 
     def _execute(self, cmd: commands.Script, argv: list[str], line: str) -> dict:
+        if self._stopped.is_set():
+            return {"status": "interrupted", "command": line, "error": "skill stopped before command started"}
         self.work.mkdir(parents=True, exist_ok=True)
         before = {p: p.stat().st_mtime_ns for p in self.work.rglob("*") if p.is_file()}
         if cmd.argv[0] == str(venv.python(self.skill)):
-            venv.ensure_venv(self.skill, out=lambda m: print(f"[{self.skill.name}] {m}"))
+            venv.ensure_venv(self.skill, out=lambda m: print(f"[{self.skill.name}] {m}"),
+                             started=self._register_proc)
+            with self._proc_lock:
+                self._proc = None
+        if self._stopped.is_set():
+            return {"status": "interrupted", "command": line, "error": "skill stopped before command started"}
         env = venv.skill_env(self.skill, extra={**cmd.env, **sandbox.env(self.work), "PYTHONDONTWRITEBYTECODE": "1",
                                                 "HOME": str(self.work), "G1_RUN_DIR": str(self.work)})
         t0 = time.monotonic()
         done = venv.run(self.skill, argv, cwd=self.work, timeout=COMMAND_TIMEOUT, env=env,
-                        started=lambda p: setattr(self, "_proc", p))
-        self._proc = None
+                        started=self._register_proc)
+        with self._proc_lock:
+            self._proc = None
         files = sorted(p.relative_to(self.work).as_posix() for p in self.work.rglob("*")
                        if p.is_file() and before.get(p) != p.stat().st_mtime_ns and ".tmp" not in p.relative_to(self.work).parts)
         status = "timeout" if done.timed_out else "completed"

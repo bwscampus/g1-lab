@@ -73,6 +73,7 @@ class AgentTurn:
     step: int = 0
     frame_seq: Optional[int] = None
     frame_stamp: Optional[float] = None
+    image_files: dict[str, str] = field(default_factory=dict)     # attachment name -> archived PNG filename
 
 
 @dataclass
@@ -404,7 +405,7 @@ class VLMDecider(Decider):
             blocks.append({"type": "text", "text": f"Camera image: {name}"})
             image_at = len(blocks)
             part = image_part(image, self.max_width)
-            self._image_step[id(part)] = turn.request_id if name == "head" else name
+            self._image_step[id(part)] = turn.request_id if name == "head" else turn.image_files.get(name, name)
             blocks.append(part)
         return {"role": "user", "content": blocks}, image_at
 

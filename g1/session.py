@@ -1530,6 +1530,9 @@ class Session:
                 self.speak(f"Sorry, I could not do the {name} {kind}.")
             return
         finally:
+            cancel = getattr(self.ui, "cancel_confirm", None)
+            if cancel is not None:
+                cancel()
             self.listening_task = ""
             if self.mic is not None:
                 self._seq = self.mic.seq                # what was said to the task is not chat afterwards
