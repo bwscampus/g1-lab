@@ -21,17 +21,17 @@ import wave
 from pathlib import Path
 
 from g1.core.sounds import Resampler, dbfs
-from g1.session import DELEGATED, RoutineInfo, TaskInfo, duplex_prompt, live_prompt, live_tools, system_prompt, tools
+from g1.session import DELEGATED, RoutineInfo, SkillInfo, duplex_prompt, live_prompt, live_tools, system_prompt, tools
 from g1.vlm import VOICE_SETTINGS, VLMClient, load_dotenv
 from g1.voice import openai_live as gl
 from g1.voice import openai_realtime as rt
 
 MENU = {516: {"name": "bow", "duration": 4.9}, 553: {"name": "wave with both hands", "duration": 6.0},
         604: {"name": "mechanical dance", "duration": 17.9}}
-ROUTINES = {"tpose": RoutineInfo("arms out in a T")}
-TASKS = {"point_at": TaskInfo("point at {object}", fill={"object": {"note": "what to point at", "default": "the laptop"}}),
-         "find_the_mug": TaskInfo("find the mug and point at it")}
-CHAT_TOOLS = tools(MENU, ROUTINES, TASKS, builtins=True, see=True, look_up=True)
+ROUTINES = {"g1-tpose": RoutineInfo("arms out in a T")}
+SKILLS = {"g1-point-at": SkillInfo("point at {object}", fill={"object": {"note": "what to point at", "default": "the laptop"}}),
+          "g1-find-the-mug": SkillInfo("find the mug and point at it")}
+CHAT_TOOLS = tools(MENU, ROUTINES, SKILLS, builtins=True, see=True, look_up=True)
 PACKET = 5120                          # one mic packet: 0.16 s at 16 kHz
 AUDIBLE_DBFS = -40.0                   # GPT-Live streams quiet audio between words: count only louder pieces
 

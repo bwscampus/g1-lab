@@ -206,6 +206,18 @@ def build_program(task: dict, env, runs: Path, env_name: str, mode: Optional[str
                        mode=mode, config=config)
 
 
+def routine_refusal(name: str, mode: str) -> Optional[str]:
+    """Why a routine skill a running skill or task plays (``play_routine``) may not play on the robot yet:
+    its own safeguards, as ``g1 run`` and ``/routine`` apply them."""
+    from g1.routines import find
+    from g1.skills import safeguards
+    from g1.skills.skill import load_skill
+    try:
+        return safeguards.robot_refusal(load_skill(find(name)), mode)
+    except Exception as e:
+        return f"routine {name}: {e}"
+
+
 def run_task(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, env: Optional[Env] = None) -> int:
     """One run of a task, recorded. ``env`` (tests) is an in-process twin used instead of
     starting one over DDS."""
@@ -259,6 +271,8 @@ def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
                                     first_motion=first_motion)
         except (KeyError, ValueError, RuntimeError) as e:
             raise SystemExit(f"{task['dir']}: {e}") from None
+    if not sim and hasattr(program, "routine_gate"):
+        program.routine_gate = lambda name: routine_refusal(name, mode)
     segments = getattr(program, "segments", None)
     if segments is not None and any(s.base for s in segments()) and not env.can_walk:
         raise SystemExit(f"{task['name']} drives the base, and --mode gantry never walks (use --mode standing)")

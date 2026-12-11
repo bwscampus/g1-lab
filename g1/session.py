@@ -804,7 +804,7 @@ class Session:
         if name == "run_skill" and args.get("name") in skills:
             fill = {k: str(args.get(k) or "") for k in skills[args["name"]].fill}
             self.run_skill("skill", args["name"], heard=text, say=str(args.get("say") or ""), chosen_by="model",
-                           fill=fill or None)
+                           fill=fill or None, request="" if fill else text)
             return
         if name == "remember":
             self._learn(text, str(args.get("fact") or ""), str(args.get("forget") or ""), str(args.get("say") or ""))
@@ -1478,7 +1478,7 @@ class Session:
                       quiet: bool = False, request: str = "") -> None:
         """``quiet``: nothing said after it (a lesson's cue: the lesson goes on). ``request``: what a skill
         is asked (the rest of the /skill line)."""
-        label = name + (f" ({', '.join(fill.values())})" if fill else f" ({request})" if request else "")
+        label = name + (f" ({', '.join(fill.values())})" if fill else f" ({request})" if request and chosen_by == "user" else "")
         default_say = (f"I will play my {name} routine." if kind == "routine"
                        else f"I will {_first(self.skill_info[name].description).rstrip('.').lower()}." if fill
                        else f"I will run my {name} skill.")

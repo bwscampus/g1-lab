@@ -249,6 +249,19 @@ def test_a_waist_locked_skill_cannot_look(skill, tmp_path):
     assert "no g1 tool 'look'" in obs_of(dec)[1]["previous_result"]["error"]
 
 
+
+def test_a_nested_routine_skill_keeps_its_robot_safeguards(skill, tmp_path):
+    from g1.cli import routine_refusal
+    assert "has not passed on the twin" in routine_refusal("g1-tpose", "gantry")
+    agent, dec, rec = agent_for(skill, [("run", {"command": "g1 tool play_routine --routine g1-tpose"}),
+                                        ("done", {"summary": "s", "hindsight": ""})], tmp_path)
+    agent.routine_gate = lambda name: routine_refusal(name, "gantry")
+    assert run(agent, check(Scripted(), mode="gantry"), max_time=120) is True
+    agent.close()
+    err = obs_of(dec)[1]["previous_result"]["error"]
+    assert err.startswith("tool_rejected: g1-tpose has not passed on the twin in gantry mode")
+
+
 def test_a_skill_that_does_not_see_takes_no_frames(skill, tmp_path):
     cfg = json.loads((skill.dir / "g1.json").read_text())
     (skill.dir / "g1.json").write_text(json.dumps({**cfg, "camera": False}))

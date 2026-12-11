@@ -83,7 +83,7 @@ def make(*replies, fsm=None, mode="standing", runner=None, ui=None, sleep_hook=N
     moves = Moves(loco, Arm(), sleep=sleep, now=now, confirm=lambda q: True)
     mic = Microphone(now)
     menu = talk_menu(inventory(loco, Arm(), []))
-    s = Session(mic, Audio(), moves, Model(*replies), menu, mode=mode, routines=dict(ROUTINES), skills=kw.pop("skills", dict(SKILLS)),
+    s = Session(mic, Audio(), moves, Model(*replies), menu, mode=mode, routines=kw.pop("routines", dict(ROUTINES)), skills=kw.pop("skills", dict(SKILLS)),
                 runner=runner if runner is not None else Runner(), ui=ui or ScriptedUI(*YES), sleep=sleep, now=now, **kw)
     s._refresh_fsm()                                              # as run() does first
     s.mic_on = True                                               # as /mic on (it starts off)
@@ -1032,6 +1032,18 @@ def test_a_typed_skill_runs_with_its_request_and_the_session_s_y_n(capsys):
     assert "refused: no skill 'nope' (/skills lists them)" in out and len(runner.runs) == 1
     listed = s.skills()
     assert "  · /skill g1-hello  Say hello." in listed and not any("g1d-draw" in x or "walkabout" in x for x in listed)
+
+
+
+def test_a_skill_the_model_chooses_gets_what_the_person_asked():
+    from g1.session import SkillInfo
+    runner = SkillRunner()
+    skills = {"g1-hello": SkillInfo("Say hello. Use to test.")}
+    s, _, _ = make(("run_skill", {"name": "g1-hello"}), runner=runner, ui=ScriptedUI(True, True), skills=skills,
+                   mode="gantry")
+    s.chat("say hello to the people at the door")
+    (name, request, _), = runner.requests
+    assert (name, request) == ("g1-hello", "say hello to the people at the door")
 
 
 def test_the_skill_menu_reads_skills(tmp_path, monkeypatch):
