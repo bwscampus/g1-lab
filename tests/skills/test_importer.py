@@ -93,3 +93,11 @@ def test_its_own_g1_json_is_kept_and_completed(tmp_path):
     cfg = json.loads((s.dir / "g1.json").read_text())
     assert cfg["modes"] == ["standing"] and cfg["robot"] == "g1" and cfg["needs"] == []
     assert load_skill(s.dir).modes == ("standing",)
+
+
+def test_remote_repository_with_skill_at_root(tmp_path):
+    repo = write_skill(tmp_path, "g1-wave")
+    git("init", "-q", cwd=repo)
+    git("add", ".", cwd=repo)
+    git("commit", "-qm", "wave", cwd=repo)
+    assert import_skill(repo.as_uri(), root=tmp_path / "installed").name == "g1-wave"

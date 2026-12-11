@@ -82,7 +82,9 @@ def fetch(src: Source, into: Path) -> tuple[Path, Optional[str], bool]:
         except (SkillError, FileNotFoundError):
             return folder, None, False
         return folder, _git("rev-parse", "HEAD", cwd=top), bool(_git("status", "--porcelain", "--", ".", cwd=folder))
-    repo = into / "repo"
+    # the clone's folder is the repository's name: a skill at its root keeps its folder name
+    name = src.url.rstrip("/").rsplit("/", 1)[-1].rsplit(":", 1)[-1].removesuffix(".git")
+    repo = into / (name if re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*", name) else "repo")
     _git("clone", "--quiet", "--filter=blob:none", "--no-checkout", src.url, str(repo))
     if src.path:
         _git("sparse-checkout", "set", "--no-cone", f"/{src.path}/", cwd=repo)

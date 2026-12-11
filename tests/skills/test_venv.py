@@ -69,3 +69,16 @@ def test_check_runs_the_offline_tests_in_the_venv(tmp_path, monkeypatch, capsys)
     assert skill_main(["check", "g1-wave"]) == 0
     assert "1 passed" in capsys.readouterr().out
     assert skill_main(["check", "g1-fail"]) == 1
+
+
+def test_relative_skill_install_has_absolute_paths_and_clean_environment(skill, monkeypatch):
+    monkeypatch.chdir(skill.dir.parent)
+    relative = load_skill(skill.dir.name)
+    assert relative.dir == skill.dir
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
+    actual_run = venv.subprocess.run
+    def checked_run(*args, **kwargs):
+        assert "OPENAI_API_KEY" not in kwargs["env"]
+        return actual_run(*args, **kwargs)
+    monkeypatch.setattr(venv.subprocess, "run", checked_run)
+    assert venv.ensure_venv(relative).is_file()

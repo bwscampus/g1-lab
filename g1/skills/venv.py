@@ -15,6 +15,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional, Sequence
@@ -70,9 +71,10 @@ def ensure_venv(skill: Skill, extra: Sequence[str] = (), *, out: Callable[[str],
         steps = [[sys.executable, "-m", "venv", str(d)]]
         if packages:
             steps.append([str(d / "bin" / "python"), "-m", "pip", "install", "--quiet", *packages])
+    env = clean_env()                       # its build hooks run without g1-lab's secrets too
     for argv in steps:
         try:
-            r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, cwd=skill.dir)
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, cwd=skill.dir, env=env)
         except subprocess.TimeoutExpired:
             raise VenvError(f"{skill.name}: {' '.join(argv[:3])} took longer than {timeout:.0f} s") from None
         if r.returncode != 0:
@@ -81,11 +83,16 @@ def ensure_venv(skill: Skill, extra: Sequence[str] = (), *, out: Callable[[str],
     return python(skill)
 
 
+def clean_env() -> dict:
+    """This process's environment without g1-lab's secrets or Python settings."""
+    return {k: v for k, v in os.environ.items()
+            if k not in SECRETS and not k.startswith("PYTHON") and k not in ("VIRTUAL_ENV", "CONDA_PREFIX")}
+
+
 def skill_env(skill: Skill, extra: Optional[dict] = None, path: Sequence[Path] = ()) -> dict:
     """The environment a skill's process gets: its venv first on PATH, then ``path``, its scripts/;
     none of g1-lab's secrets or Python settings."""
-    env = {k: v for k, v in os.environ.items()
-           if k not in SECRETS and not k.startswith("PYTHON") and k not in ("VIRTUAL_ENV", "CONDA_PREFIX")}
+    env = clean_env()
     bins = [venv_dir(skill) / "bin", *path, skill.dir / "scripts"]
     env["PATH"] = os.pathsep.join([*(str(b) for b in bins), env.get("PATH", os.defpath)])
     env["VIRTUAL_ENV"] = str(venv_dir(skill))
@@ -104,22 +111,38 @@ class Finished:
     timed_out: bool = False
 
 
-def kill_group(proc: subprocess.Popen, grace: float = KILL_GRACE) -> None:
-    """End a process and everything it started: SIGTERM to its group, SIGKILL after ``grace``."""
+def _group_alive(pgid: int) -> bool:
     try:
-        pgid = os.getpgid(proc.pid)
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def kill_group(proc: subprocess.Popen, grace: float = KILL_GRACE) -> None:
+    """End a process and everything it started: SIGTERM to its group, then SIGKILL to whatever of the
+    group is left after ``grace``, even when the leader has already exited. The process was started in
+    its own session (``start_new_session``), so its group id is its pid."""
+    pgid = proc.pid
+    try:
+        os.killpg(pgid, signal.SIGTERM)
     except ProcessLookupError:
         return
-    for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, grace)):
+    deadline = time.monotonic() + grace
+    while time.monotonic() < deadline and _group_alive(pgid):
+        proc.poll()
+        time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+    if _group_alive(pgid):
         try:
-            os.killpg(pgid, sig)
+            os.killpg(pgid, signal.SIGKILL)
         except ProcessLookupError:
-            return
-        try:
-            proc.wait(timeout=wait)
-            return
-        except subprocess.TimeoutExpired:
-            continue
+            pass
+    try:
+        proc.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 def run(skill: Skill, argv: Sequence[str], *, cwd: Path, timeout: float, env: Optional[dict] = None) -> Finished:
@@ -133,7 +156,13 @@ def run(skill: Skill, argv: Sequence[str], *, cwd: Path, timeout: float, env: Op
         return Finished(list(argv), proc.returncode, out, err)
     except subprocess.TimeoutExpired:
         kill_group(proc)
-        out, err = proc.communicate()
+        try:
+            out, err = proc.communicate(timeout=KILL_GRACE)
+        except subprocess.TimeoutExpired:      # a pipe still held open: give up on the rest of its output
+            for pipe in (proc.stdout, proc.stderr):
+                if pipe is not None:
+                    pipe.close()
+            out, err = "", ""
         return Finished(list(argv), proc.returncode, out, err, timed_out=True)
     except BaseException:
         kill_group(proc)

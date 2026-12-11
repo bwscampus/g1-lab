@@ -288,7 +288,7 @@ def validate(folder: Path | str) -> tuple[list[str], list[str], Optional[dict], 
 
 
 def load_skill(folder: Path | str) -> Skill:
-    folder = Path(folder)
+    folder = Path(folder).resolve()
     errors, warnings, meta, body, config = validate(folder)
     if errors:
         raise SkillError(folder, errors)
