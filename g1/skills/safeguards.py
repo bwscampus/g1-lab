@@ -56,23 +56,31 @@ def passed(skill: Skill, where: str, mode: str) -> Optional[dict]:
                  if x.get("where") == where and x.get("mode") == mode and x.get("version") == v), None)
 
 
-def record_pass(skill: Skill, where: str, mode: str, run: Path | str, judged_by: str) -> dict:
-    entry = {"where": where, "mode": mode, "version": version(skill), "run": Path(run).name,
+def record_pass(skill: Skill, where: str, mode: str, run: Path | str, judged_by: str,
+                *, expected_version: Optional[str] = None) -> Optional[dict]:
+    """Record a pass for ``skill`` at its current version. When ``expected_version`` is given (captured
+    before the run started), refuse to certify if the skill's files changed during the run (returns None)."""
+    v = version(skill)
+    if expected_version is not None and v != expected_version:
+        return None
+    entry = {"where": where, "mode": mode, "version": v, "run": Path(run).name,
              "judged_by": judged_by, "at": datetime.now().isoformat(timespec="seconds")}
     (skill.dir / PASSES).write_text(json.dumps([*passes(skill), entry], indent=2) + "\n", encoding="utf-8")
     return entry
 
 
-def twin_pass(summary: dict, scored: bool) -> bool:
-    """A twin run that counts: the twin's success when it scored the run, else the model's done with no
-    fall and no violation."""
-    if summary.get("outcome") in ("failed", "interrupted"):
+def twin_pass(summary: dict, scored: bool, *, ok: bool = True) -> bool:
+    """A twin run that counts: runtime succeeded (``ok``), explicit healthy safety checks (fell is False,
+    zero violations, joint_check is 'pass' — unknown safety results fail closed), and either the twin's
+    success when scored or the model's done when unscored."""
+    if not ok or summary.get("outcome") in ("failed", "interrupted"):
+        return False
+    health = summary.get("health") or {}
+    if health.get("fell") is not False or health.get("violations") != 0 or health.get("joint_check") != "pass":
         return False
     if scored:
         return summary.get("outcome") == "success" and summary.get("outcome_source") == "twin"
-    health = summary.get("health") or {}
-    return (summary.get("model_outcome") == "success" and not health.get("fell")
-            and not health.get("violations") and health.get("joint_check") != "fail")
+    return summary.get("model_outcome") == "success"
 
 
 def robot_refusal(skill: Skill, mode: str) -> Optional[str]:

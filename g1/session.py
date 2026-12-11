@@ -1972,10 +1972,13 @@ def robot_runner(*, ask: bool = False, sim: bool = False, twin=None) -> Callable
         from g1.agent.task import find, load_task
         from g1.cli import run_once
         extra = {}
+        skill_version = None
         if kind == "skill":
-            from g1.skills import skill as skills
+            from g1.skills import safeguards, skill as skills
             from g1.skills.runner import skill_spec
-            spec = skill_spec(skills.load_skill(skills.find(name)), request=request, fill=fill)
+            sk = skills.load_skill(skills.find(name))
+            skill_version = safeguards.version(sk)
+            spec = skill_spec(sk, request=request, fill=fill)
             extra.update(confirm=confirm, first_motion=first_motion)
         else:
             spec = routines.run_spec(name) if kind == "routine" else load_task(find(name), fill=fill)
@@ -1984,7 +1987,9 @@ def robot_runner(*, ask: bool = False, sim: bool = False, twin=None) -> Callable
             from g1.skills import safeguards
             if confirm(f"Did {name} do what it should, hanging in the gantry? y records its robot gantry pass "
                        "(it may then run standing)"):
-                safeguards.record_pass(skills.load_skill(skills.find(name)), "robot", "gantry", folder, "human")
+                if safeguards.record_pass(skills.load_skill(skills.find(name)), "robot", "gantry", folder, "human",
+                                          expected_version=skill_version) is None:
+                    print(f"robot gantry pass not recorded for {name}: skill files changed during the run")
         return result_of(code, folder)
     return run
 

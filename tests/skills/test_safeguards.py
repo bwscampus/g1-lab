@@ -54,18 +54,36 @@ def test_a_standing_only_skill_needs_no_gantry_run(tmp_path):
     assert safeguards.robot_refusal(sk, "standing") is None
 
 
-@pytest.mark.parametrize("summary, scored, ok", [
-    ({"outcome": "success", "outcome_source": "twin"}, True, True),
-    ({"outcome": "success", "outcome_source": "model"}, True, False),
-    ({"outcome": "failed", "outcome_source": "twin"}, True, False),
-    ({"model_outcome": "success", "health": {"fell": False, "violations": 0, "joint_check": "pass"}}, False, True),
-    ({"model_outcome": "success", "health": {"fell": True}}, False, False),
-    ({"model_outcome": "success", "health": {"violations": 2, "joint_check": "fail"}}, False, False),
-    ({"model_outcome": "give_up", "health": {}}, False, False),
-    ({"outcome": "interrupted", "model_outcome": "success", "health": {}}, False, False),
+HEALTHY = {"fell": False, "violations": 0, "joint_check": "pass"}
+
+
+@pytest.mark.parametrize("summary, scored, run_ok, expected", [
+    ({"outcome": "success", "outcome_source": "twin", "health": HEALTHY}, True, True, True),
+    ({"outcome": "success", "outcome_source": "twin", "health": HEALTHY}, True, False, False),
+    ({"outcome": "success", "outcome_source": "twin", "health": {"fell": False, "violations": 1, "joint_check": "fail"}}, True, True, False),
+    ({"outcome": "success", "outcome_source": "twin", "health": {"fell": None, "violations": 0, "joint_check": "pass"}}, True, True, False),
+    ({"outcome": "success", "outcome_source": "model", "health": HEALTHY}, True, True, False),
+    ({"outcome": "failed", "outcome_source": "twin", "health": HEALTHY}, True, True, False),
+    ({"model_outcome": "success", "health": HEALTHY}, False, True, True),
+    ({"model_outcome": "success", "health": HEALTHY}, False, False, False),
+    ({"model_outcome": "success", "health": {"fell": None, "violations": 0, "joint_check": "pass"}}, False, True, False),
+    ({"model_outcome": "success", "health": {"fell": False, "violations": None, "joint_check": "pass"}}, False, True, False),
+    ({"model_outcome": "success", "health": {"fell": False, "violations": 0, "joint_check": "warn"}}, False, True, False),
+    ({"model_outcome": "success", "health": {"fell": True, "violations": 0, "joint_check": "pass"}}, False, True, False),
+    ({"model_outcome": "success", "health": {"fell": False, "violations": 2, "joint_check": "fail"}}, False, True, False),
+    ({"model_outcome": "give_up", "health": HEALTHY}, False, True, False),
+    ({"outcome": "interrupted", "model_outcome": "success", "health": HEALTHY}, False, True, False),
 ])
-def test_what_counts_as_a_twin_pass(summary, scored, ok):
-    assert safeguards.twin_pass(summary, scored) is ok
+def test_what_counts_as_a_twin_pass(summary, scored, run_ok, expected):
+    assert safeguards.twin_pass(summary, scored, ok=run_ok) is expected
+
+
+def test_record_pass_refuses_when_skill_changed_mid_run(tmp_path):
+    sk = hello(tmp_path)
+    before = safeguards.version(sk)
+    (sk.dir / "SKILL.md").write_text((sk.dir / "SKILL.md").read_text() + "\nedited mid-run\n")
+    assert safeguards.record_pass(load_skill(sk.dir), "twin", "gantry", "r1", "run", expected_version=before) is None
+    assert safeguards.passes(load_skill(sk.dir)) == []
 
 
 def test_the_confirm_shows_the_safety_boundary():

@@ -236,10 +236,13 @@ def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
     from g1.agent.task import mode_refusal
     if (why := mode_refusal(task, mode)) is not None:
         raise SystemExit(f"{why} (its modes: task.json or routine.json)")
-    if task.get("kind") == "skill" and not sim:
-        from g1.skills.safeguards import robot_refusal
+    skill_version = None
+    if task.get("kind") == "skill":
+        from g1.skills import safeguards
         from g1.skills.skill import load_skill
-        if (why := robot_refusal(load_skill(task["dir"]), mode)) is not None:
+        sk = load_skill(task["dir"])
+        skill_version = safeguards.version(sk)
+        if not sim and (why := safeguards.robot_refusal(sk, mode)) is not None:
             raise SystemExit(why)
     env_name = "sim" if sim else "robot"          # --sim runs RobotEnv itself: the label comes from the flag
     in_process = env is not None
@@ -293,7 +296,7 @@ def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
     if sim and task.get("success"):
         folder = twin_verdict(folder, health)
     if sim and task.get("kind") == "skill":
-        twin_pass(task, folder, mode)
+        twin_pass(task, folder, mode, ok=ok, expected_version=skill_version)
     if not sim and ask:                          # the robot: keep it? then the human's verdict
         from g1.agent import agent as prompts
         if not prompts.ask_save():
@@ -310,7 +313,8 @@ def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
     return (0 if ok else 1), folder
 
 
-def twin_pass(task: dict, folder: Path, mode: str) -> None:
+def twin_pass(task: dict, folder: Path, mode: str, *, ok: bool = True,
+              expected_version: Optional[str] = None) -> None:
     """A skill's twin run that passed is recorded as its twin pass (skills/<name>/passes.json)."""
     import json
     from g1.skills import safeguards
@@ -320,10 +324,14 @@ def twin_pass(task: dict, folder: Path, mode: str) -> None:
     except (OSError, json.JSONDecodeError):
         return
     scored = bool(task.get("success"))
-    if safeguards.twin_pass(summary, scored):
-        safeguards.record_pass(load_skill(task["dir"]), "twin", mode, folder, "twin" if scored else "run")
-        print(f"twin pass recorded for {task['name']} in {mode} mode: skills/{task['name']}/{safeguards.PASSES} "
-              "(commit it: the robot runs a skill only after its twin pass)")
+    if safeguards.twin_pass(summary, scored, ok=ok):
+        entry = safeguards.record_pass(load_skill(task["dir"]), "twin", mode, folder,
+                                       "twin" if scored else "run", expected_version=expected_version)
+        if entry is None:
+            print(f"twin pass not recorded for {task['name']}: skill files changed during the run")
+        else:
+            print(f"twin pass recorded for {task['name']} in {mode} mode: skills/{task['name']}/{safeguards.PASSES} "
+                  "(commit it: the robot runs a skill only after its twin pass)")
 
 
 def twin_verdict(folder: Path, health: dict) -> Path:
