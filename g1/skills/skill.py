@@ -162,7 +162,7 @@ def split_frontmatter(text: str) -> tuple[Optional[str], str]:
     return None, text
 
 
-def check_frontmatter(meta: Any, folder: str) -> list[str]:
+def check_frontmatter(meta: Any, folder: Optional[str]) -> list[str]:
     """The Agent Skills frontmatter rules, as Unitree's conventions state them."""
     if not isinstance(meta, dict):
         return ["the frontmatter is not a YAML mapping"]
@@ -174,7 +174,7 @@ def check_frontmatter(meta: Any, folder: str) -> list[str]:
         if not isinstance(name, str) or not NAME.match(name) or len(name) > NAME_MAX:
             errors.append(f"name {name!r} must be lowercase letters, digits and single hyphens, "
                           f"at most {NAME_MAX} characters")
-        elif name != folder:
+        elif folder is not None and name != folder:
             errors.append(f"name {name!r} is not the folder's name {folder!r}")
     desc = meta.get("description")
     if "description" in meta and (not isinstance(desc, str) or not desc.strip() or len(desc) > DESCRIPTION_MAX):
@@ -239,7 +239,7 @@ def files_sha256(folder: Path | str, *, exclude: Iterable[str] = ()) -> str:
     return h.hexdigest()
 
 
-def validate(folder: Path | str) -> tuple[list[str], list[str], Optional[dict], str, dict]:
+def validate(folder: Path | str, *, repository_root: bool = False) -> tuple[list[str], list[str], Optional[dict], str, dict]:
     """Every error and warning in a skill folder, with its frontmatter, body and g1.json."""
     folder = Path(folder)
     if not folder.is_dir():
@@ -262,7 +262,7 @@ def validate(folder: Path | str) -> tuple[list[str], list[str], Optional[dict], 
             except yaml.YAMLError as e:
                 errors.append(f"the frontmatter is not valid YAML: {str(e).splitlines()[0]}")
             else:
-                errors += check_frontmatter(meta, folder.name)
+                errors += check_frontmatter(meta, None if repository_root else folder.name)
                 if isinstance(meta, dict) and isinstance(meta.get("metadata"), dict):
                     odd = [str(k) for k, v in meta["metadata"].items() if not isinstance(v, str)]
                     if odd:

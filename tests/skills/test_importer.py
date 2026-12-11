@@ -97,6 +97,7 @@ def test_its_own_g1_json_is_kept_and_completed(tmp_path):
 
 def test_remote_repository_with_skill_at_root(tmp_path):
     repo = write_skill(tmp_path, "g1-wave")
+    repo = repo.rename(repo.with_name("wave-library"))
     git("init", "-q", cwd=repo)
     git("add", ".", cwd=repo)
     git("commit", "-qm", "wave", cwd=repo)

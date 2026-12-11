@@ -82,9 +82,7 @@ def fetch(src: Source, into: Path) -> tuple[Path, Optional[str], bool]:
         except (SkillError, FileNotFoundError):
             return folder, None, False
         return folder, _git("rev-parse", "HEAD", cwd=top), bool(_git("status", "--porcelain", "--", ".", cwd=folder))
-    # the clone's folder is the repository's name: a skill at its root keeps its folder name
-    name = src.url.rstrip("/").rsplit("/", 1)[-1].rsplit(":", 1)[-1].removesuffix(".git")
-    repo = into / (name if re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*", name) else "repo")
+    repo = into / "repo"
     _git("clone", "--quiet", "--filter=blob:none", "--no-checkout", src.url, str(repo))
     if src.path:
         _git("sparse-checkout", "set", "--no-cone", f"/{src.path}/", cwd=repo)
@@ -111,7 +109,7 @@ def import_skill(source: str, *, root: Path = DIR, out: Callable[[str], None] = 
                 raise SkillError(source, [f"this holds {len(inside)} skills ({', '.join(Path(i).name for i in inside)}): "
                                           f"import one, e.g. {hint}"])
             raise SkillError(source, ["no SKILL.md there"])
-        errors, warnings, meta, _, config = validate(folder)
+        errors, warnings, meta, _, config = validate(folder, repository_root=not src.local and not src.path)
         if errors:
             raise SkillError(source, errors)
         assert meta is not None
