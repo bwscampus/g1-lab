@@ -1003,8 +1003,9 @@ def test_the_sim_runner_runs_on_the_sessions_twin(monkeypatch):
 # -- skills (skills/, g1/skills/) ------------------------------------------------------------------
 
 class SkillRunner(Runner):
-    def __call__(self, kind, name, mode, settings, fill=None, request="", confirm=None):
+    def __call__(self, kind, name, mode, settings, fill=None, request="", confirm=None, first_motion=None):
         self.requests = getattr(self, "requests", []) + [(name, request, confirm)]
+        self.first_motion = first_motion
         return super().__call__(kind, name, mode, settings, fill)
 
 
@@ -1045,3 +1046,27 @@ def test_the_skill_menu_reads_skills(tmp_path, monkeypatch):
     assert sorted(m) == ["g1-hello", "g1d-pick"]
     assert m["g1-hello"].hears and m["g1-hello"].modes == ("gantry",) and m["g1-hello"].refusal is None
     assert "no hands" in m["g1d-pick"].refusal
+
+
+def test_a_skill_shows_its_safety_and_the_robot_waits_for_its_gate(capsys):
+    from g1.session import SkillInfo
+    runner = SkillRunner()
+    ui = ScriptedUI(False, True)
+    gates = []
+    skills = {"g1-hello": SkillInfo("Say hello. Use to test.", safety="# safety\n\nOnly the waist moves.\n"),
+              "g1-new": SkillInfo("New. Use to test.")}
+    s, _, _ = make(runner=runner, ui=ui, skills=skills, mode="gantry",
+                   skill_gate=lambda name, mode: gates.append((name, mode)) or (
+                       None if name == "g1-hello" else f"{name} has not passed on the twin in {mode} mode"))
+    s.handle(parse("/skill g1-hello"))                                       # typed, and still confirmed: no
+    assert runner.runs == [] and "Only the waist moves." in ui.asked[0] and "on the robot (gantry mode)" in ui.asked[0]
+    s.handle(parse("/skill g1-hello"))
+    assert len(runner.runs) == 1 and runner.first_motion is s.first_motion is not None
+    s.handle(parse("/skill g1-new"))
+    assert "refused: g1-new has not passed on the twin in gantry mode" in capsys.readouterr().out
+    assert len(runner.runs) == 1 and ("g1-new", "gantry") in gates
+
+
+def test_the_twin_asks_no_first_motion():
+    s, _, _ = make(sim=True)
+    assert s.first_motion is None and s.skill_gate is None

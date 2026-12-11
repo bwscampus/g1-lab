@@ -36,3 +36,19 @@ g1 skill check g1-wave                              # valid? builds its venv, ru
 An import copies the skill (no submodule) and writes `g1.json` `source`: the URL at the resolved
 commit, the folder, the date and a digest of its files. Importing from the same repository again
 updates it. An imported skill runs in `gantry` mode only until a person widens `modes` in its g1.json.
+
+## Safeguards
+
+Every skill, ours or imported, runs behind the same safeguards (`g1/skills/safeguards.py`):
+
+- g1 start shows its `safety.md` and asks y/N before it runs, typed or chosen by the model; on the
+  robot a skill without `safety.md` is refused.
+- The twin first: on the robot it runs only once it has passed on the twin (`g1 start --sim`) in the
+  same mode at its current version (a digest of its files). Passes go to `skills/<name>/passes.json`:
+  commit it, since that is how the robot's computer knows. Any change to the skill needs a new pass.
+- Gantry first: a skill that runs in gantry runs standing on the robot only after a gantry run on the
+  robot the person at the keyboard judged right (asked after the run).
+- The first motion of each robot session waits for a y/N.
+- Esc and Ctrl-C end a running command's whole process group, then the safe return runs.
+- A skill's commands run in a sandbox with no network: they move the robot only through `g1 tool`,
+  so the dry-run, the limits and the modes hold.

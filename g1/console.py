@@ -519,7 +519,13 @@ def open_session(mode: str, *, sim: bool, stack, iface: Optional[str] = None, kn
     if why_not_live is not None and VOICE_SETTINGS["engine"] != "unitree":
         print(f"warning: the live voice cannot connect ({why_not_live}): the robot's own speech recognition and "
               "TtsMaker until that is fixed")
+    def skill_gate(name: str, mode: str):
+        from g1.skills import skill as sk
+        from g1.skills.safeguards import robot_refusal
+        return robot_refusal(sk.load_skill(sk.find(name)), mode)
+
     session = Session(mic, audio, moves, model, menu, mode=mode, routines=routines, tasks=tasks, skills=skills,
+                      sim=sim, skill_gate=None if sim else skill_gate,
                       runner=robot_runner(sim=sim, twin=twin), verbose=verbose, camera_factory=open_camera,
                       viewer_factory=view, lidar_factory=None if sim else lidar,    # the twin has no lidar
                       status_probe=status, knowledge=knowledge, voice_factory=voice_factory,

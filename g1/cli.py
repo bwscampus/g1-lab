@@ -187,14 +187,16 @@ def run_settings(task: Optional[dict] = None, *, sim: bool = False, mode: Option
 
 
 def build_program(task: dict, env, runs: Path, env_name: str, mode: Optional[str] = None,
-                  config: Optional[dict] = None, confirm=None) -> Runnable:
+                  config: Optional[dict] = None, confirm=None, first_motion=None) -> Runnable:
     """The task's agent, a skill's runner (``skills.runner.skill_spec``), or a routine's program (a
     routine run spec, ``routines.run_spec``); ``env_name`` labels its records, ``config`` is the run's
-    setup for config.json, ``confirm`` answers a skill's yes/no questions (None: nobody to ask)."""
+    setup for config.json, ``confirm`` answers a skill's yes/no questions (None: nobody to ask),
+    ``first_motion`` approves the first motion of a robot session (``skills.safeguards.FirstMotion``)."""
     if task.get("kind") == "skill":
         from g1.skills.runner import build_skill_agent
         return build_skill_agent(task, env_name=env_name, can_walk=env.can_walk and task.get("walks", True),
-                                 has_loco=env.has_loco, runs=runs, mode=mode, config=config, confirm=confirm)
+                                 has_loco=env.has_loco, runs=runs, mode=mode, config=config, confirm=confirm,
+                                 first_motion=first_motion)
     if task.get("routine"):
         from g1.tools.routines import routine_program
         return routine_program(task.get("routine_dir") or task["routine"])
@@ -212,14 +214,17 @@ def run_task(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
 
 def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, env: Optional[Env] = None,
              headless: bool = False, program: Optional[Runnable] = None, ask: bool = True,
-             settings: Optional[dict] = None, twin=None, confirm=None) -> tuple[int, Optional[Path]]:
+             settings: Optional[dict] = None, twin=None, confirm=None,
+             first_motion=None) -> tuple[int, Optional[Path]]:
     """``run_task``, also returning the run's folder (None if it was not kept). ``headless``:
     the twin without its window (g1t bench). ``program``: play this instead of the task's own (a
     test's chain; ``task`` then only names and places the records). ``ask``: after a robot run,
     ask whether to keep it and the verdict (talk runs keep it unreviewed). ``settings``: extra env
     settings (talk shares its microphone). ``twin``: a twin already running (g1 start --sim's, with
     ``iface`` and ``domain``) to run on instead of starting one; the run begins on it (RobotEnv.reset).
-    ``confirm``: answers a skill's yes/no questions (g1 start's y/N)."""
+    ``confirm``: answers a skill's yes/no questions (g1 start's y/N); ``first_motion``: a robot session's
+    first motion waits for it. A skill runs on the robot only once its safeguards allow it
+    (``skills.safeguards.robot_refusal``), and a twin run of it that passes is recorded as its twin pass."""
     from datetime import datetime
     from g1.agent.task import (code_snapshot, label_run, record_result, run_config, run_dir, update_summary,
                                write_config, write_status)
@@ -231,6 +236,11 @@ def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
     from g1.agent.task import mode_refusal
     if (why := mode_refusal(task, mode)) is not None:
         raise SystemExit(f"{why} (its modes: task.json or routine.json)")
+    if task.get("kind") == "skill" and not sim:
+        from g1.skills.safeguards import robot_refusal
+        from g1.skills.skill import load_skill
+        if (why := robot_refusal(load_skill(task["dir"]), mode)) is not None:
+            raise SystemExit(why)
     env_name = "sim" if sim else "robot"          # --sim runs RobotEnv itself: the label comes from the flag
     in_process = env is not None
     if env is None:
@@ -242,7 +252,8 @@ def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
     config = run_config(task, env_name=env_name, mode=mode, settings=settings, code=code_snapshot())
     if program is None:
         try:
-            program = build_program(task, env, runs, env_name, mode, config, confirm=confirm)
+            program = build_program(task, env, runs, env_name, mode, config, confirm=confirm,
+                                    first_motion=first_motion)
         except (KeyError, ValueError, RuntimeError) as e:
             raise SystemExit(f"{task['dir']}: {e}") from None
     segments = getattr(program, "segments", None)
@@ -281,6 +292,8 @@ def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
     update_summary(folder, health=health or None)
     if sim and task.get("success"):
         folder = twin_verdict(folder, health)
+    if sim and task.get("kind") == "skill":
+        twin_pass(task, folder, mode)
     if not sim and ask:                          # the robot: keep it? then the human's verdict
         from g1.agent import agent as prompts
         if not prompts.ask_save():
@@ -295,6 +308,22 @@ def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
         shown = folder.relative_to(ROOT) if folder.is_relative_to(ROOT) else folder
         print(f"result: {row['outcome']} ({row['outcome_source']}) -> {shown}")
     return (0 if ok else 1), folder
+
+
+def twin_pass(task: dict, folder: Path, mode: str) -> None:
+    """A skill's twin run that passed is recorded as its twin pass (skills/<name>/passes.json)."""
+    import json
+    from g1.skills import safeguards
+    from g1.skills.skill import load_skill
+    try:
+        summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    scored = bool(task.get("success"))
+    if safeguards.twin_pass(summary, scored):
+        safeguards.record_pass(load_skill(task["dir"]), "twin", mode, folder, "twin" if scored else "run")
+        print(f"twin pass recorded for {task['name']} in {mode} mode: skills/{task['name']}/{safeguards.PASSES} "
+              "(commit it: the robot runs a skill only after its twin pass)")
 
 
 def twin_verdict(folder: Path, health: dict) -> Path:

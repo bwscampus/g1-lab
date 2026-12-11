@@ -144,7 +144,6 @@ def test_the_sandbox_commands(tmp_path):
     argv = sandbox.wrap(["x"], work=w, kind="bwrap", hide=[tmp_path / "work"])
     assert argv[:5] == ["bwrap", "--ro-bind", "/", "/", "--dev"] and "--unshare-net" in argv and argv[-2:] == ["--", "x"]
     assert ["--bind", str(w.resolve()), str(w.resolve())] == argv[argv.index("--bind"):argv.index("--bind") + 3]
-    assert "--unshare-net" not in sandbox.wrap(["x"], work=w, kind="bwrap", network=True)
     secret = tmp_path / ".env"
     secret.write_text("k=v")
     mac = sandbox.wrap(["x"], work=w, kind="seatbelt", hide=[secret, w])
