@@ -1,9 +1,9 @@
 """``g1``: the robot, a session at a time or a run at a time.
 
-``g1 run`` NAME is a routine under routines/ (a fixed motion, no model) or its path; a task (an
-``instruction`` the vision model works through) runs from g1 start's /task. ``--mode standing`` lets the base walk; ``gantry`` never does.
+``g1 run`` NAME is a routine skill (skills/NAME/routine.json: a fixed motion, no model) or its path; a skill
+the model works through runs from g1 start's /skill. ``--mode standing`` lets the base walk; ``gantry`` never does.
 Every other number and default is in configs/limits.json, configs/model.json (which
-model, how it is asked) or the task's task.json; .env holds only what is private to this machine
+model, how it is asked) or the skill's g1.json and twin.json; .env holds only what is private to this machine
 (the token, the robot's address and key). ``G1_VERBOSE=1`` prints every SDK call and a health line a second.
 """
 from __future__ import annotations
@@ -235,9 +235,9 @@ def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
     mode = mode or "standing"
     from g1.agent.task import mode_refusal
     if (why := mode_refusal(task, mode)) is not None:
-        raise SystemExit(f"{why} (its modes: task.json or routine.json)")
+        raise SystemExit(f"{why} (its modes: g1.json or routine.json)")
     skill_version = None
-    if task.get("kind") == "skill":
+    if is_skill(task):
         from g1.skills import safeguards
         from g1.skills.skill import load_skill
         sk = load_skill(task["dir"])
@@ -295,7 +295,7 @@ def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
     update_summary(folder, health=health or None)
     if sim and task.get("success"):
         folder = twin_verdict(folder, health)
-    if sim and task.get("kind") == "skill":
+    if sim and is_skill(task):
         twin_pass(task, folder, mode, ok=ok, expected_version=skill_version)
     if not sim and ask:                          # the robot: keep it? then the human's verdict
         from g1.agent import agent as prompts
@@ -313,6 +313,11 @@ def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
     return (0 if ok else 1), folder
 
 
+def is_skill(task: dict) -> bool:
+    """A run of a skill (one the model works through, or a routine skill): its safeguards apply."""
+    return task.get("kind") == "skill" or (Path(task["dir"]) / "SKILL.md").is_file()
+
+
 def twin_pass(task: dict, folder: Path, mode: str, *, ok: bool = True,
               expected_version: Optional[str] = None) -> None:
     """A skill's twin run that passed is recorded as its twin pass (skills/<name>/passes.json)."""
@@ -324,7 +329,7 @@ def twin_pass(task: dict, folder: Path, mode: str, *, ok: bool = True,
     except (OSError, json.JSONDecodeError):
         return
     scored = bool(task.get("success"))
-    if safeguards.twin_pass(summary, scored, ok=ok):
+    if safeguards.twin_pass(summary, scored, ok=ok, fixed=bool(task.get("routine"))):
         entry = safeguards.record_pass(load_skill(task["dir"]), "twin", mode, folder,
                                        "twin" if scored else "run", expected_version=expected_version)
         if entry is None:
@@ -359,9 +364,10 @@ def twin_verdict(folder: Path, health: dict) -> Path:
 
 def run_main(argv: list[str]) -> int:
     from g1 import routines
-    from g1.agent.task import find, task_names
+    from g1.skills import skill as skills
     p = argparse.ArgumentParser(prog="g1 run", description="play a routine on the robot, or on the twin with --sim")
-    p.add_argument("routine", help="a folder under routines/ (e.g. tpose) or its path; tasks run from g1 start's /task")
+    p.add_argument("routine", help="a routine skill (skills/g1-tpose: one with a routine.json) or its path; "
+                                   "other skills run from g1 start's /skill")
     p.add_argument("--sim", action="store_true", help="run on the twin instead of the robot, in the MuJoCo window")
     p.add_argument("--mode", choices=("standing", "gantry"), default=None,
                    help="standing: on its own feet, may walk (default with --sim). gantry: hanging; "
@@ -376,15 +382,11 @@ def run_main(argv: list[str]) -> int:
         routines.find(args.routine)
     except routines.RoutineError as missing:
         try:
-            folder = find(args.routine)
-        except ValueError:
-            p.error(f"{missing}; tasks: {', '.join(task_names())} ({TASK_HINT})")
-        from g1.session import task_menu
-        from g1.agent.task import ROOT as TASKS_ROOT
-        if folder.resolve() == (TASKS_ROOT / "tasks" / folder.name).resolve() and folder.name in task_menu():
-            p.error(f"{args.routine!r} is a task: {TASK_HINT}, then /task {folder.name}")
-        p.error(f"{args.routine!r} is a task g1 start does not offer (its task.json says \"session\": false, "
-                "or it is not under tasks/): it runs only in a bench suite on the twin")
+            skills.find(args.routine)
+        except skills.SkillError:
+            p.error(str(missing))
+        p.error(f"{args.routine!r} is a skill the model works through, not a routine: {SKILL_HINT}, "
+                f"then /skill {args.routine}")
     try:
         spec = routines.run_spec(args.routine)
     except routines.RoutineError as bad:
@@ -392,7 +394,7 @@ def run_main(argv: list[str]) -> int:
     return run_task(spec, sim=args.sim, mode=args.mode, view=args.view)
 
 
-TASK_HINT = "tasks run from g1 start's /task (g1 start --mode standing|gantry [--sim])"
+SKILL_HINT = "skills run from g1 start's /skill (g1 start --mode standing|gantry [--sim])"
 
 
 # --------------------------------------------------------------------------
@@ -415,12 +417,16 @@ class Command:
 COMMANDS = {
     "start": Command(("g1 start --mode standing|gantry [--sim]",),
                      "the robot in one interactive session: it listens, you type (plain text is chat; /help), it "
-                     "answers or runs a built-in, routine or task; Esc stops, Ctrl-C twice exits; --sim: on the twin",
+                     "answers or runs a built-in, routine or skill; Esc stops, Ctrl-C twice exits; --sim: on the twin",
                      "g1.console:start_main"),
     "run": Command(("g1 run NAME --mode standing|gantry [--view]", "g1 run NAME --sim [--mode gantry]"),
                    "one routine on the robot (--view: its camera in a browser), or on the twin with --sim; "
-                   "tasks run from g1 start's /task",
+                   "other skills run from g1 start's /skill",
                    "g1.cli:run_main"),
+    "tool": Command(("g1 tool help | NAME --help | NAME --ARGUMENT VALUE ...",),
+                    "the robot's tools as a skill calls them: the reference, or a line checked without moving "
+                    "(a line moves the robot only inside a skill run, where it is dry-run first)",
+                    "g1.skills.gtool:main"),
     "skill": Command(("g1 skill list | import SOURCE | check NAME",),
                      "the skills in skills/ (Unitree RobotSkills' structure): list them, import one from a folder or "
                      "a git URL (pinned to its commit), check one (valid, its venv, its offline tests)",

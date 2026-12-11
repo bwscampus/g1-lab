@@ -16,6 +16,17 @@ from g1.tools.base import format_text
 
 HELP = ("help", "-h", "--help")
 
+# Two lines the runner answers itself (no motion, no tool class): what a skill's scripts or the model
+# may want between motions.
+RUNNER_LINES = {
+    "see": ("g1 tool see",
+            "Save the head camera's newest image to work/see-N.png (for the skill's own scripts to read) and show "
+            "it with the next observation. Only in a skill that sees."),
+    "status": ("g1 tool status",
+               "The run's state without moving: what this skill may move (walks, waist), whether the right arm is "
+               "up, the decisions left and any failed robot calls."),
+}
+
 
 class ToolLineError(ValueError):
     """A ``g1 tool`` line that names no offered tool or gives bad arguments."""
@@ -57,6 +68,8 @@ def parse(argv: Sequence[str], tools: dict[str, type[Tool]], menu: Sequence[type
     if not argv or argv[0] in HELP:
         raise ToolLineError(reference(tools, menu))
     name = argv[0]
+    if name in RUNNER_LINES:
+        raise ToolLineError(f"{RUNNER_LINES[name][0]}\n    {RUNNER_LINES[name][1]}")
     if name not in tools:
         raise ToolLineError(f"no g1 tool {name!r} in this run; tools: {', '.join(tools)}")
     cls = tools[name]
@@ -105,8 +118,11 @@ def describe(cls: type[Tool], menu: Sequence[type[Tool]] = ()) -> str:
     return f"g1 tool {cls.name} {line}".rstrip() + f"\n    {format_text(cls.prompt).strip()}"
 
 
-def reference(tools: dict[str, type[Tool]], menu: Sequence[type[Tool]] = ()) -> str:
-    return "\n".join(describe(cls, menu) for cls in tools.values())
+def reference(tools: dict[str, type[Tool]], menu: Sequence[type[Tool]] = (), runner: bool = True) -> str:
+    lines = [describe(cls, menu) for cls in tools.values()]
+    if runner:
+        lines += [f"{usage}\n    {text}" for usage, text in RUNNER_LINES.values()]
+    return "\n".join(lines)
 
 
 def build(argv: Sequence[str], tools: dict[str, type[Tool]], menu: Sequence[type[Tool]] = (),
@@ -122,3 +138,23 @@ def build(argv: Sequence[str], tools: dict[str, type[Tool]], menu: Sequence[type
 def help_requested(argv: Sequence[str]) -> Optional[str]:
     """``g1 tool help`` and ``g1 tool NAME --help`` answer with text, not a motion."""
     return "help" if not argv or argv[0] in HELP or any(a in HELP for a in argv[1:]) else None
+
+
+def main(argv: list[str]) -> int:
+    """``g1 tool``: the reference, and a line checked without moving anything. A line moves the robot only
+    inside a skill run (g1 start's /skill), where the runner plans, dry-runs and executes it."""
+    from g1.tools import TOOLS
+    tools = {n: t for n, t in TOOLS.items() if t.kind != "terminal" and t.visible}
+    menu = list(tools.values())
+    try:
+        tool = build(argv, tools, menu, note="checked")
+    except ToolLineError as e:
+        text = str(e)
+        print(text)
+        return 0 if help_requested(argv) or (argv and argv[0] in RUNNER_LINES) else 2
+    shown = " ".join(f"--{k} {json.dumps(v) if isinstance(v, (dict, list)) else v}"
+                     for k, v in tool.args.items() if k != "note")
+    print(f"ok: g1 tool {tool.name} {shown}".rstrip())
+    print("    (checked only: a g1 tool line moves the robot inside a skill run, /skill NAME in g1 start, "
+          "where it is dry-run first)")
+    return 0

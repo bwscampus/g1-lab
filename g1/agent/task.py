@@ -1,16 +1,14 @@
-"""A task: a folder with what to do and its context, no code. It is what g1 start's ``/task`` runs.
+"""A run's spec: what ``cli.run_once`` runs, with its context and no code. Skills (``g1/skills/``) build
+it from their g1.json and twin.json (``skills.runner.skill_spec``) and routines from their routine.json
+(``routines.run_spec``); ``load_task`` still reads one from a ``task.json`` folder (the tests' scratch
+scenes). Each run is recorded under the folder it came from:
 
-    tasks/<name>/
-        task.json       an instruction (the model decides, one tool at a time),
-                        the scene, safety notes, the budget
+        runs/           every run (git-ignored): summary.json, config.json, step files, trace.npz
+                        (g1/agent/episode.py)
         demos/          successful past runs promoted as in-context examples (g1/agent/demos.py)
-        runs/           every run of this task (git-ignored): summary.json, config.json,
-                        step files, trace.npz (g1/agent/episode.py)
         results.jsonl   one line per run: outcome, end reason, decisions, tokens, health
 
-    {"instruction": "find the mug and stop in front of it", "scene": "room", "objects": ["mug@1.5,1.2"]}
-
-A fixed motion with no model is a routine (routines/, g1/routines.py), not a task.
+The tasks/ folder is retired (2026-12-11): every task is a skill under skills/.
 """
 from __future__ import annotations
 
@@ -126,20 +124,6 @@ def fill_instruction(template: str, slots: dict, given: Optional[dict] = None) -
     """``template`` with each ``{slot}`` replaced by its cleaned value from ``given``, else its default."""
     values = {k: clean_fill((given or {}).get(k)) or spec["default"] for k, spec in slots.items()}
     return _SLOT.sub(lambda m: values.get(m.group(1), m.group(0)), template), values
-
-
-def find(name_or_dir: str | Path) -> Path:
-    """``tasks/find_the_mug``, a path, or just ``find_the_mug``."""
-    p = Path(name_or_dir)
-    if (p / "task.json").is_file():
-        return p
-    if (ROOT / "tasks" / p / "task.json").is_file():
-        return ROOT / "tasks" / p
-    raise ValueError(f"no task {str(name_or_dir)!r}; tasks: {', '.join(task_names())}")
-
-
-def task_names() -> list[str]:
-    return sorted(d.name for d in (ROOT / "tasks").iterdir() if (d / "task.json").is_file())
 
 
 def load_task(directory: Path | str, fill: Optional[dict] = None) -> dict:

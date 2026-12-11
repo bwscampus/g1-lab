@@ -1,0 +1,23 @@
+{
+  "scene": "room",
+  "objects": [
+    "laptop@1.75,-1.5,0.77"
+  ],
+  "start": [
+    1.2,
+    -0.95,
+    0
+  ],
+  "success": {
+    "point_at": "laptop",
+    "within_deg": 10,
+    "for_s": 1.0,
+    "feet_drift_max_m": 0.05,
+    "feet_yaw_drift_max_deg": 10,
+    "no_contact": [
+      "table_top",
+      "table_leg",
+      "laptop"
+    ]
+  }
+}

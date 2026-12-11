@@ -1,0 +1,66 @@
+{
+  "scene": "room",
+  "objects": [
+    "mustard@2.0,-1.17,0.77",
+    "mug@1.75,-1.36,0.77",
+    "cracker_box@1.7,-1.55,0.77"
+  ],
+  "start": [
+    1.2,
+    -0.95,
+    0
+  ],
+  "success": {
+    "requests": [
+      {
+        "voice": 0,
+        "point_at": "mug"
+      },
+      {
+        "voice": 1,
+        "point_at": "mustard"
+      },
+      {
+        "voice": 2,
+        "point_at": null
+      },
+      {
+        "voice": 3,
+        "point_at": "cracker_box"
+      }
+    ],
+    "within_deg": 10,
+    "for_s": 1.0,
+    "feet_drift_max_m": 0.05,
+    "feet_yaw_drift_max_deg": 10,
+    "no_contact": [
+      "table_top",
+      "table_leg",
+      "mug",
+      "mustard",
+      "cracker_box"
+    ]
+  },
+  "voices": [
+    {
+      "at_s": 5,
+      "text": "Point at the mug."
+    },
+    {
+      "at_s": 155,
+      "text": "Now point at the mustard bottle."
+    },
+    {
+      "at_s": 305,
+      "text": "Point at the banana."
+    },
+    {
+      "at_s": 455,
+      "text": "Point at the cracker box."
+    },
+    {
+      "at_s": 605,
+      "text": "Stop, that's all."
+    }
+  ]
+}

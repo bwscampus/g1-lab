@@ -69,10 +69,10 @@ def record_pass(skill: Skill, where: str, mode: str, run: Path | str, judged_by:
     return entry
 
 
-def twin_pass(summary: dict, scored: bool, *, ok: bool = True) -> bool:
+def twin_pass(summary: dict, scored: bool, *, ok: bool = True, fixed: bool = False) -> bool:
     """A twin run that counts: runtime succeeded (``ok``), explicit healthy safety checks (fell is False,
     zero violations, joint_check is 'pass' — unknown safety results fail closed), and either the twin's
-    success when scored or the model's done when unscored."""
+    success when scored, or (``fixed``: a routine, no model) the run's own success, else the model's done."""
     if not ok or summary.get("outcome") in ("failed", "interrupted"):
         return False
     health = summary.get("health") or {}
@@ -80,7 +80,7 @@ def twin_pass(summary: dict, scored: bool, *, ok: bool = True) -> bool:
         return False
     if scored:
         return summary.get("outcome") == "success" and summary.get("outcome_source") == "twin"
-    return summary.get("model_outcome") == "success"
+    return summary.get("outcome") == "success" if fixed else summary.get("model_outcome") == "success"
 
 
 def robot_refusal(skill: Skill, mode: str) -> Optional[str]:

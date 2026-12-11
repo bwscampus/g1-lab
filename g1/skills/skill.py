@@ -322,6 +322,16 @@ def validate(folder: Path | str, *, repository_root: bool = False) -> tuple[list
         else:
             for e in sorted(Draft202012Validator(TWIN_SCHEMA).iter_errors(data), key=lambda e: list(e.path)):
                 errors.append(f"twin.json {'/'.join(map(str, e.path)) or '(top)'}: {e.message}")
+    routine = folder / "routine.json"
+    if routine.is_file():
+        from g1 import routines
+        try:
+            r = routines.load_routine(folder)
+        except routines.RoutineError as e:
+            errors.append(f"routine.json: {e}")
+        else:
+            if isinstance(config, dict) and sorted(config.get("modes") or []) != sorted(r.modes):
+                errors.append(f"g1.json modes {config.get('modes')} and routine.json modes {list(r.modes)} differ")
     for doc in ("README.md", "safety.md"):
         if not (folder / doc).is_file():
             warnings.append(f"no {doc}")
