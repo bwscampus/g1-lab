@@ -1932,6 +1932,7 @@ def robot_runner(*, ask: bool = False, sim: bool = False, twin=None) -> Callable
     ``twin`` (g1 start --sim), recorded and scored as a --sim run."""
     def run(kind: str, name: str, mode: str, settings: dict, fill: Optional[dict] = None, request: str = "",
             confirm: Optional[Callable[[str], bool]] = None, first_motion=None) -> dict:
+        from pathlib import Path
         from g1 import routines
         from g1.cli import run_once
         from g1.skills import safeguards, skill as skills

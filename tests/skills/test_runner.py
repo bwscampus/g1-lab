@@ -381,3 +381,29 @@ def test_stopping_a_skill_clears_a_pending_console_confirmation(skill, tmp_path)
     agent.on_interrupt("ctrl_c")
     t.join(timeout=2.0)
     assert not console.asking and ans and ans[0]["answer"] == "no"
+
+
+def test_g1_tool_cli_reference_and_check_mode(capsys):
+    from g1.cli import main
+    assert main(["tool", "help"]) == 0
+    out = capsys.readouterr().out
+    assert "g1 tool look" in out and "g1 tool see" in out and "g1 tool status" in out
+    assert main(["tool", "look", "--yaw_deg", "500"]) == 0
+    assert "ok: g1 tool look --yaw_deg 145.0" in capsys.readouterr().out
+    assert main(["tool", "no_such_tool"]) == 2
+    assert "no g1 tool 'no_such_tool'" in capsys.readouterr().out
+
+
+def test_g1_tool_see_and_status_in_runner(skill, tmp_path):
+    from g1.core.action import Obs
+    from g1.camera import Frame
+    agent, dec, rec = agent_for(skill, [], tmp_path)
+    agent._env_step = 2
+    agent._arm_up = False
+    status = agent._status(Obs(q=np.zeros(29), qd=np.zeros(29), tau=np.zeros(29)))
+    assert status["status"] == "completed" and status["walks"] is False and status["decisions_left"] == 10
+    img = np.full((6, 8, 3), [10, 20, 30], dtype=np.uint8)
+    obs = Obs(q=np.zeros(29), qd=np.zeros(29), tau=np.zeros(29), frame=Frame(img, seq=1, stamp=0.0))
+    seen = agent._see(obs)
+    assert seen["file"] == "work/see-1.png" and (agent.work / "see-1.png").is_file()
+    assert "work/see-1.png" in agent._attached

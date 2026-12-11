@@ -33,7 +33,7 @@ def twins_left() -> bool:
 
 
 def test_sim_runs_a_task_against_the_twin_and_stops_it():
-    r = g1("run", "tpose", "--sim")
+    r = g1("run", "g1-tpose", "--sim")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "twin: serving" in r.stdout and "PASS" in r.stdout and "twin: stopped" in r.stdout
     assert "twin: pelvis z =" in r.stdout                                   # its Summary, read over DDS
@@ -41,7 +41,7 @@ def test_sim_runs_a_task_against_the_twin_and_stops_it():
 
 
 def test_sim_gantry_hangs_it_and_never_walks(tmp_path):
-    r = g1("run", "tpose", "--sim", "--mode", "gantry")
+    r = g1("run", "g1-tpose", "--sim", "--mode", "gantry")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "fsm: 4 (locked stand)" in r.stdout and "fsm: 200 (main operation); done" in r.stdout and "FELL" not in r.stdout
     walk = tmp_path / "routines" / "walk"

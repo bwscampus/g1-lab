@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from g1.agent.task import find, load_task, record_result
+from g1.agent.task import load_task, record_result
 from g1.core import limits
 from g1.vlm import AGENT_SETTINGS
 
@@ -42,34 +42,27 @@ def test_load_task_defaults_and_validates(tmp_path):
         load_task(tmp_path / "nowhere")
 
 
-def test_find_takes_a_name_or_a_path(tmp_path):
-    assert find("find_the_mug") == ROOT / "tasks" / "find_the_mug"
-    assert find(ROOT / "tasks" / "find_the_mug") == ROOT / "tasks" / "find_the_mug"
-    d = task_dir(tmp_path, "mine", instruction="x")
-    assert find(d) == d
-    with pytest.raises(ValueError, match="tasks: .*find_the_mug"):
-        find("no_such_task")
-
-
-def test_the_shipped_tasks_load():
-    t = load_task(find("find_the_mug"))
-    assert t["instruction"] and t["scene"] == "room" and t["objects"] == ["mug@1.5,1.2"]
-    t = load_task(find("point_at_the_laptop"))
-    assert t["scene"] == "room" and t["objects"] == ["laptop@1.75,-1.5,0.77"] and t["start"] == [1.2, -0.95, 0]
-    t = load_task(find("find_and_point_at_the_laptop"))
-    assert "laptop" in t["instruction"] and t["start"] is None
-    with pytest.raises(ValueError, match="no task 'point_at_the_mug'"):
-        find("point_at_the_mug")                                             # the point demo's target is the laptop
-    # every shipped task loads and places only objects the room can build
+def test_the_shipped_skills_load():
     from g1.envs.scene import parse_object
-    for d in sorted((ROOT / "tasks").iterdir()):
-        if (d / "task.json").is_file():
-            t = load_task(d)
-            for o in t["objects"]:
-                parse_object(o)
-            assert t["start"] is None or len(t["start"]) == 3
-    t = load_task(find("sit_in_the_chair"))
+    from g1.skills.runner import skill_spec
+    from g1.skills.skill import find, load_skill, skill_names
+    t = skill_spec(load_skill(find("g1-find-the-mug")))
+    assert t["instruction"] and t["scene"] == "room" and t["objects"] == ["mug@1.5,1.2"]
+    t = skill_spec(load_skill(find("g1-point-at-the-laptop")))
+    assert t["scene"] == "room" and t["objects"] == ["laptop@1.75,-1.5,0.77"] and t["start"] == [1.2, -0.95, 0]
+    t = skill_spec(load_skill(find("g1-find-and-point-at-the-laptop")))
+    assert "laptop" in t["instruction"] and t["start"] is None
+    t = skill_spec(load_skill(find("g1-sit-in-the-chair")))
     assert t["instruction"] and t["objects"] == ["chair@1.5,0"]
+    # every shipped skill loads and places only objects the room can build
+    for name in skill_names():
+        sk = load_skill(find(name))
+        if (sk.dir / "routine.json").is_file():
+            continue
+        spec = skill_spec(sk)
+        for o in spec["objects"]:
+            parse_object(o)
+        assert spec["start"] is None or len(spec["start"]) == 3
 
 
 def test_record_result_from_a_summary(tmp_path):
@@ -135,16 +128,23 @@ def test_a_slot_is_filled_cleaned_and_capped_and_must_match_the_instruction(tmp_
 
 def test_the_twin_scores_a_filled_task_only_on_its_default():
     """The success criteria name the default's object: another object runs unscored (g1 start --sim)."""
-    t = load_task(ROOT / "tasks" / "point_at")
-    assert t["filled"] == {"object": t["fill"]["object"]["default"]} and t["success"]
-    assert load_task(ROOT / "tasks" / "point_at", fill={"object": t["fill"]["object"]["default"].upper()})["success"]
-    assert load_task(ROOT / "tasks" / "point_at", fill={"object": "water bottle"})["success"] is None
+    from g1.skills.runner import skill_spec
+    from g1.skills.skill import load_skill
+    sk = load_skill(ROOT / "skills" / "g1-point-at")
+    default = sk.config["fill"]["object"]["default"]
+    t = skill_spec(sk)
+    assert t["filled"] == {"object": default} and t["success"]
+    assert skill_spec(sk, fill={"object": default.upper()})["success"]
+    assert skill_spec(sk, fill={"object": "water bottle"})["success"] is None
 
 
-def test_the_session_offers_only_the_tasks_that_say_so():
-    from g1.session import task_menu
-    shown = set(task_menu())
-    for d in (ROOT / "tasks").iterdir():
-        if (d / "task.json").is_file():
-            assert (d.name in shown) == load_task(d)["session"], d.name
-    assert shown == {"point_at"}
+def test_the_session_offers_only_the_skills_that_say_so():
+    from g1.session import skill_menu
+    from g1.skills.skill import load_skill, skill_names
+    shown = set(skill_menu())
+    for name in skill_names():
+        d = ROOT / "skills" / name
+        if (d / "routine.json").is_file():
+            continue
+        assert (name in shown) == load_skill(d).config.get("session", True), name
+    assert shown == {"g1-point-at"}

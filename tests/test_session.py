@@ -108,10 +108,10 @@ def test_only_gestures_and_dances_are_built_ins():
 
 def test_the_menus_offer_the_routines_and_tasks_that_exist():
     from g1.routines import routine_names
-    routines, tasks = routine_menu(), task_menu()
-    assert set(routines) == set(routine_names()) and "T" in routines["tpose"].notes
-    assert set(tasks) == {"point_at"}                                              # the rest say "session": false
-    assert tasks["point_at"].instruction.startswith("find the {object}") and "object" in tasks["point_at"].fill
+    routines, skills = routine_menu(), skill_menu()
+    assert set(routines) == set(routine_names()) and "T" in routines["g1-tpose"].notes
+    assert set(skills) == {"g1-point-at"}                                          # the rest say "session": false
+    assert "object" in skills["g1-point-at"].fill
 
 
 def test_the_model_is_offered_what_the_mode_allows():
@@ -198,11 +198,11 @@ def test_a_routine_and_a_task_the_model_chooses_are_confirmed_run_and_reported()
                    runner=runner, ui=ui)
     s.chat("do a T-pose")
     s.chat("can you find the laptop")
-    assert len(ui.asked) == 2 and "tpose routine" in ui.asked[0] and "standing mode" in ui.asked[0]
+    assert len(ui.asked) == 2 and "Run tpose on the robot" in ui.asked[0] and "standing mode" in ui.asked[0]
     assert [(k, n, m) for k, n, m, _ in runner.runs] == [("routine", "tpose", "standing"), ("skill", "find_it", "standing")]
     assert runner.runs[0][3] == {"microphone": s.mic, "camera_shared": None, "speaker": True,   # the mic; no camera
                                  "loco_shared": s.moves.loco, "audio_shared": s.audio}         # and its clients
-    assert s.audio.said == ["Watch my T-pose!", "Done.", "I will find the laptop and point at it.", "I found it."]
+    assert s.audio.said == ["Watch my T-pose!", "Done.", "I will run my find_it skill.", "I found it."]
 
 
 def test_no_at_the_keyboard_moves_nothing():
@@ -219,14 +219,14 @@ def test_no_at_the_keyboard_moves_nothing():
 
 # -- direct commands ----------------------------------------------------------------------------
 
-def test_a_skill_typed_runs_without_asking():
-    runner, ui = Runner(), ScriptedUI()
+def test_a_skill_typed_confirms_safety_while_move_and_say_do_not():
+    runner, ui = Runner(), ScriptedUI(True, True)
     s, _, _ = make(runner=runner, ui=ui)
     s.handle(Command("routine", ["tpose"]))
     s.handle(Command("skill", ["find_it"]))
     s.handle(Command("move", ["bow"]))
     s.handle(Command("say", text="hello everyone"))
-    assert ui.asked == [] and [r[:2] for r in runner.runs] == [("routine", "tpose"), ("skill", "find_it")]
+    assert len(ui.asked) == 2 and [r[:2] for r in runner.runs] == [("routine", "tpose"), ("skill", "find_it")]
     assert 550516 in s.moves.loco.calls
     assert "hello everyone" in s.audio.said and s.counts["model" if False else "typed"] == 0   # no model call
 
@@ -240,7 +240,7 @@ def test_unknown_or_impossible_skills_are_refused_and_said_why(capsys):
     out = capsys.readouterr().out
     assert out.count("refused:") == 4 and "need standing mode" in out and "no routine 'nope'" in out
     assert "routine walkabout runs in standing mode only: /mode standing" in out
-    assert "task walk_to_it runs in standing mode only" in out
+    assert "skill walk_to_it runs in standing mode only" in out
     assert s.moves.loco.calls == [] and s.counts["refused"] == 4
 
 
@@ -396,13 +396,13 @@ def test_a_routine_runs_for_real_on_the_twin_through_the_session(tmp_path):
     from tests.doubles import scripted_sim
     envs = []
 
-    def runner(kind, name, mode, settings):
+    def runner(kind, name, mode, settings, **kw):
         env = scripted_sim(Scripted())
         envs.append(env)
         spec = {**run_spec(name), "dir": tmp_path / name}
         return result_of(*run_once(spec, sim=True, mode=None, env=env, ask=False))
-    s, _, _ = make(runner=runner)
-    s.handle(Command("routine", ["tpose"]))
+    s, _, _ = make(runner=runner, routines={"g1-tpose": RoutineInfo("arms out in a T")})
+    s.handle(Command("routine", ["g1-tpose"]))
     assert s.audio.said == ["Done."] and envs[0].actions[-1].weight == pytest.approx(0.0, abs=1e-3)
 
 
@@ -418,7 +418,7 @@ def test_the_model_fills_a_tasks_slot_and_the_question_and_runner_get_it(capsys)
     run_task = next(t for t in s.model_tools() if t["function"]["name"] == "run_skill")["function"]
     assert "what to point at" in run_task["parameters"]["properties"]["object"]["description"]
     s.chat("point at the water bottle")
-    assert "find the water bottle and point at it" in ui.asked[0]
+    assert "Run point_at on the robot" in ui.asked[0]
     assert runner.runs[0][:3] == ("skill", "point_at", "standing") and runner.fills == [{"object": "water bottle"}]
     assert "[skill point_at (water bottle): success]" in [h["content"] for h in s.history]
     s.chat("point at it")                                           # no object: asked again, nothing runs
@@ -580,13 +580,14 @@ def test_a_line_typed_while_a_hearing_task_runs_reaches_it_and_is_not_chat_after
     seen, out = [], []
     s = None
 
-    def task_hears(kind, name, mode, settings, fill=None):
+    def task_hears(kind, name, mode, settings, fill=None, **kw):
         c.submit("stop now")                                        # typed while it runs
         seen.append([h.text for h in settings["microphone"].since(0)])
         return {"ok": True, "outcome": "success"}
     s, mic, clock = make(runner=task_hears)
     c = Console(s, interrupt=lambda: None, out=out.append)
-    s.busy.set()                                                    # as _busy does while the task runs
+    s.ui = ScriptedUI(True)
+    s.busy.set()                                                    # as _busy does while the skill runs
     s.handle(Command("skill", ["point_on_request"]))
     assert seen == [["stop now"]] and "to point_on_request: stop now" in out and s.events.empty()
     clock["t"] += 5.0
@@ -619,7 +620,7 @@ def test_fsm_without_an_id_lists_every_fsm_and_marks_where_it_is_and_what_the_mo
 
 def test_the_arms_up_routine_loads_and_holds_the_six_seven_pose():
     from g1.routines import compile_segments, load_routine, routine_names
-    up = load_routine("arms_up")
+    up = load_routine("g1-arms-up")
     assert up.points[0][1] == up.points[-1][1] and up.upper_body_only and "arms_down" not in routine_names()
     assert sum(seg.duration for seg in compile_segments(up)) <= session_module.limits.get("routine_duration_max_s")
 
@@ -776,7 +777,7 @@ def test_a_task_the_voice_hands_over_is_approved_run_muted_and_reported():
     out = call(s, "run_skill", name="find_it")
     assert muted == [True] and s.runner.runs[0][1] == "find_it"                       # muted while it ran
     assert out[2]["tell_them"] == "I pointed at the laptop." and "find_it: success" in out[2]["result"]
-    assert "Start the task find_it" in s.ui.asked[0]
+    assert "Run find_it on the robot" in s.ui.asked[0]
     out = call(s, "run_skill", name="find_it")                                          # no at the keyboard
     assert "not approved" in out[2]["result"] and out[2]["tell_them"] == "Okay, I will not do that."
     assert len(s.runner.runs) == 1 and s.audio.said == []
@@ -957,8 +958,8 @@ def test_a_task_the_backend_chooses_is_announced_approved_run_muted_and_reported
     said(s, "find the laptop")
     s.handle(Command("voice", data=("delegation", "del_4")))
     lines = [m[2] for m in v.sent if m[0] == "commentary"]
-    assert lines == ["I will find the laptop and point at it.", "I pointed at the laptop."]   # before and after
-    assert muted == [True] and v.muted is False and "Start the task find_it" in s.ui.asked[0]
+    assert lines == ["I will run my find_it skill.", "I pointed at the laptop."]   # before and after
+    assert muted == [True] and v.muted is False and "Run find_it on the robot" in s.ui.asked[0]
     assert "find_it: success" in v.sent[-1][2]
 
 
@@ -995,9 +996,9 @@ def test_the_sim_runner_runs_on_the_sessions_twin(monkeypatch):
     seen = []
     monkeypatch.setattr(g1.cli, "run_once", lambda spec, **kw: (seen.append((spec["name"], kw)), (0, None))[1])
     twin = object()
-    session_module.robot_runner(sim=True, twin=twin)("routine", "tpose", "gantry", {"speaker": True})
-    session_module.robot_runner()("routine", "tpose", "standing", {})
-    assert seen[0] == ("tpose", {"sim": True, "mode": "gantry", "ask": False, "settings": {"speaker": True}, "twin": twin})
+    session_module.robot_runner(sim=True, twin=twin)("routine", "g1-tpose", "gantry", {"speaker": True})
+    session_module.robot_runner()("routine", "g1-tpose", "standing", {})
+    assert seen[0] == ("g1-tpose", {"sim": True, "mode": "gantry", "ask": False, "settings": {"speaker": True}, "twin": twin})
     assert seen[1][1]["sim"] is False and seen[1][1]["twin"] is None
 
 
