@@ -334,6 +334,9 @@ class Agent(Runnable):
             images_meta = [{"name": "head", "width": int(w), "height": int(h),
                             "captured_age_s": float(obs.frame_age)}]
             images = {"head": frame.image}
+        for name, image in self._attachments().items():
+            images[name] = image
+            images_meta.append({"name": name, "width": int(image.shape[1]), "height": int(image.shape[0])})
         extra = {"env_step": self._env_step, "decisions_left": self.max_decisions - self._env_step,
                  "can_walk": self.can_walk}
         if self._attempt:
@@ -354,6 +357,10 @@ class Agent(Runnable):
         self._wall0 = time.monotonic()
         if not self.decider.request(self._turn):
             self._say("decider busy; will retry")
+
+    def _attachments(self) -> dict:
+        """Images the next observation carries besides the head camera's (none here)."""
+        return {}
 
     # -- feedback -------------------------------------------------------------------------
     def _settle_report(self) -> dict:
@@ -560,6 +567,10 @@ class Agent(Runnable):
         self._rec["response"]["tool_call_id"] = d.call_id
         args = {k: v for k, v in d.arguments.items() if k != "note"}
         self._say(f"decision {self._env_step}: {d.name}({args}) — {d.note}")
+        return self._choose(t, obs, d)
+
+    def _choose(self, t: float, obs: Obs, d: Decision) -> Action:
+        """The chosen tool, built from its arguments: ended, answered or started."""
         try:
             tool = self.tools[d.name](**d.arguments)
             if hasattr(tool, "bind"):            # aimed from this turn's image (point_to)
@@ -573,6 +584,10 @@ class Agent(Runnable):
                 self.recorder.update(closing={k: v for k, v in d.arguments.items() if k != "note"})
             self._env_step += 1
             return self._to_handback(t, "give_up" if d.name == "give_up" else "completed")
+        return self._start(t, obs, d, tool)
+
+    def _start(self, t: float, obs: Obs, d: Decision, tool: Tool) -> Action:
+        """A query answered now, or a movement checked, dry-run and started (``d`` chose it)."""
         if tool.kind == "query":
             try:
                 verdict = tool.query(self._cmd, self.joints, view=self._view)

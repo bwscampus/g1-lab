@@ -13,7 +13,9 @@ docs/skill-conventions.md there):
         scripts/ src/     its tools; they run in that venv, in their own process, never in g1-lab's
         tests/            offline checks: no hardware, no network
         g1.json           what g1-lab needs that the standard has no field for: the robot it was written
-                          for, the body it needs, the modes it runs in, and where an imported skill came from
+                          for, the body it needs, the modes it runs in, how the runner runs it (its objective,
+                          budget, what it may move, whether it sees and hears) and where an imported skill came from
+        twin.json         the twin's room for it and how a run there is scored (never sent to the model)
 
 Skills never depend on each other. Only SKILL.md, its frontmatter and valid shell syntax are required
 (Unitree's three requirements); README.md and safety.md are warned about when missing.
@@ -35,6 +37,7 @@ from typing import Any, Iterable, Optional
 import yaml
 from jsonschema import Draft202012Validator
 
+from g1.agent.task import SCHEMA as TASK_SCHEMA
 from g1.core import limits
 
 ROOT = limits.ROOT
@@ -63,6 +66,11 @@ ROBOTS = {
 MODES = ("standing", "gantry")
 NOT_HASHED = frozenset({".git", ".venv", "runs", "__pycache__", ".pytest_cache", ".DS_Store"})
 
+_TASK = TASK_SCHEMA["properties"]
+TWIN_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "properties": {k: _TASK[k] for k in ("scene", "objects", "start", "camera_size", "success", "voices", "notes")},
+}
 CONFIG_SCHEMA = {
     "type": "object", "additionalProperties": False,
     "properties": {
@@ -73,6 +81,23 @@ CONFIG_SCHEMA = {
         "modes": {"type": "array", "minItems": 1, "uniqueItems": True, "items": {"enum": list(MODES)},
                   "description": "the modes it runs in: [\"standing\"] when it walks or sits; an imported skill starts "
                                  "as [\"gantry\"] until a person widens it"},
+        "objective": {"type": "string", "minLength": 1,
+                      "description": "the goal in one line, sent with every observation (a {slot} is filled from fill); "
+                                     "without it the person's request (or the description) is"},
+        "fill": _TASK["fill"],
+        "max_decisions": _TASK["max_decisions"],
+        "max_time_s": _TASK["max_time_s"],
+        "walks": _TASK["walks"],
+        "turns_waist": _TASK["turns_waist"],
+        "tilts_waist": _TASK["tilts_waist"],
+        "hears": _TASK["hears"],
+        "camera": {"type": "boolean", "description": "every observation carries a fresh head-camera image (default: "
+                                                     "yes for this robot's skills, no for imported ones)"},
+        "network": {"enum": ["none", "robot"], "default": "none",
+                    "description": "its commands' network: none (the default), or robot: they talk to the robot "
+                                   "themselves (DDS); the model API is never theirs to call"},
+        "session": _TASK["session"],
+        "notes": _TASK["notes"],
         "source": {"type": "object", "additionalProperties": False, "required": ["url", "commit", "path", "imported"],
                    "properties": {"url": {"type": "string"}, "commit": {"type": ["string", "null"]},
                                   "path": {"type": "string"}, "imported": {"type": "string"},
@@ -124,6 +149,17 @@ class Skill:
         if self.config.get("modes"):
             return tuple(self.config["modes"])
         return ("gantry",) if self.imported or self.robot != THIS_ROBOT else MODES
+
+    @property
+    def sees(self) -> bool:
+        """Every observation carries the head camera's image."""
+        return bool(self.config.get("camera", self.robot == THIS_ROBOT and not self.imported))
+
+    @property
+    def twin(self) -> dict:
+        """twin.json: the twin's room and how a run there is scored (never sent to the model)."""
+        p = self.dir / "twin.json"
+        return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
 
     @property
     def safety(self) -> Optional[str]:
@@ -280,6 +316,15 @@ def validate(folder: Path | str, *, repository_root: bool = False) -> tuple[list
         else:
             for e in sorted(Draft202012Validator(CONFIG_SCHEMA).iter_errors(config), key=lambda e: list(e.path)):
                 errors.append(f"g1.json {'/'.join(map(str, e.path)) or '(top)'}: {e.message}")
+    twin = folder / "twin.json"
+    if twin.is_file():
+        try:
+            data = json.loads(twin.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as e:
+            errors.append(f"twin.json: {e}")
+        else:
+            for e in sorted(Draft202012Validator(TWIN_SCHEMA).iter_errors(data), key=lambda e: list(e.path)):
+                errors.append(f"twin.json {'/'.join(map(str, e.path)) or '(top)'}: {e.message}")
     for doc in ("README.md", "safety.md"):
         if not (folder / doc).is_file():
             warnings.append(f"no {doc}")

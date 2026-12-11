@@ -145,12 +145,16 @@ def kill_group(proc: subprocess.Popen, grace: float = KILL_GRACE) -> None:
         pass
 
 
-def run(skill: Skill, argv: Sequence[str], *, cwd: Path, timeout: float, env: Optional[dict] = None) -> Finished:
+def run(skill: Skill, argv: Sequence[str], *, cwd: Path, timeout: float, env: Optional[dict] = None,
+        started: Optional[Callable[[subprocess.Popen], None]] = None) -> Finished:
     """``argv`` in the skill's own process group with its environment; on a timeout or Ctrl-C the
-    whole group is ended before this returns (or re-raises)."""
+    whole group is ended before this returns (or re-raises). ``started`` gets the process (to end it
+    from elsewhere: ``kill_group``)."""
     proc = subprocess.Popen(list(argv), cwd=cwd, env=env if env is not None else skill_env(skill),
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, start_new_session=True)
+                            text=True, errors="replace", start_new_session=True)
+    if started is not None:
+        started(proc)
     try:
         out, err = proc.communicate(timeout=timeout)
         return Finished(list(argv), proc.returncode, out, err)

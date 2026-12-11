@@ -224,6 +224,7 @@ tasks/*/runs/
 tasks/*/results.jsonl
 routines/*/runs/
 routines/*/results.jsonl
+skills/*/results.jsonl
 
 # the robot's knowledge base: per robot (g1/knowledge.py); README and SOUL.example are tracked
 knowledge/SOUL.md

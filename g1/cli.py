@@ -187,9 +187,14 @@ def run_settings(task: Optional[dict] = None, *, sim: bool = False, mode: Option
 
 
 def build_program(task: dict, env, runs: Path, env_name: str, mode: Optional[str] = None,
-                  config: Optional[dict] = None) -> Runnable:
-    """The task's agent, or a routine's program (a routine run spec, ``routines.run_spec``);
-    ``env_name`` labels its records, ``config`` is the run's setup for config.json."""
+                  config: Optional[dict] = None, confirm=None) -> Runnable:
+    """The task's agent, a skill's runner (``skills.runner.skill_spec``), or a routine's program (a
+    routine run spec, ``routines.run_spec``); ``env_name`` labels its records, ``config`` is the run's
+    setup for config.json, ``confirm`` answers a skill's yes/no questions (None: nobody to ask)."""
+    if task.get("kind") == "skill":
+        from g1.skills.runner import build_skill_agent
+        return build_skill_agent(task, env_name=env_name, can_walk=env.can_walk and task.get("walks", True),
+                                 has_loco=env.has_loco, runs=runs, mode=mode, config=config, confirm=confirm)
     if task.get("routine"):
         from g1.tools.routines import routine_program
         return routine_program(task.get("routine_dir") or task["routine"])
@@ -207,13 +212,14 @@ def run_task(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
 
 def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, env: Optional[Env] = None,
              headless: bool = False, program: Optional[Runnable] = None, ask: bool = True,
-             settings: Optional[dict] = None, twin=None) -> tuple[int, Optional[Path]]:
+             settings: Optional[dict] = None, twin=None, confirm=None) -> tuple[int, Optional[Path]]:
     """``run_task``, also returning the run's folder (None if it was not kept). ``headless``:
     the twin without its window (g1t bench). ``program``: play this instead of the task's own (a
     test's chain; ``task`` then only names and places the records). ``ask``: after a robot run,
     ask whether to keep it and the verdict (talk runs keep it unreviewed). ``settings``: extra env
     settings (talk shares its microphone). ``twin``: a twin already running (g1 start --sim's, with
-    ``iface`` and ``domain``) to run on instead of starting one; the run begins on it (RobotEnv.reset)."""
+    ``iface`` and ``domain``) to run on instead of starting one; the run begins on it (RobotEnv.reset).
+    ``confirm``: answers a skill's yes/no questions (g1 start's y/N)."""
     from datetime import datetime
     from g1.agent.task import (code_snapshot, label_run, record_result, run_config, run_dir, update_summary,
                                write_config, write_status)
@@ -236,7 +242,7 @@ def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
     config = run_config(task, env_name=env_name, mode=mode, settings=settings, code=code_snapshot())
     if program is None:
         try:
-            program = build_program(task, env, runs, env_name, mode, config)
+            program = build_program(task, env, runs, env_name, mode, config, confirm=confirm)
         except (KeyError, ValueError, RuntimeError) as e:
             raise SystemExit(f"{task['dir']}: {e}") from None
     segments = getattr(program, "segments", None)

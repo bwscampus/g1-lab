@@ -998,3 +998,50 @@ def test_the_sim_runner_runs_on_the_sessions_twin(monkeypatch):
     session_module.robot_runner()("routine", "tpose", "standing", {})
     assert seen[0] == ("tpose", {"sim": True, "mode": "gantry", "ask": False, "settings": {"speaker": True}, "twin": twin})
     assert seen[1][1]["sim"] is False and seen[1][1]["twin"] is None
+
+
+# -- skills (skills/, g1/skills/) ------------------------------------------------------------------
+
+class SkillRunner(Runner):
+    def __call__(self, kind, name, mode, settings, fill=None, request="", confirm=None):
+        self.requests = getattr(self, "requests", []) + [(name, request, confirm)]
+        return super().__call__(kind, name, mode, settings, fill)
+
+
+def test_a_typed_skill_runs_with_its_request_and_the_session_s_y_n(capsys):
+    from g1.session import SkillInfo
+    runner = SkillRunner()
+    ui = ScriptedUI(True)
+    skills = {"g1-hello": SkillInfo("Say hello. Use to test."),
+              "g1-walkabout": SkillInfo("Walk about.", modes=("standing",)),
+              "g1d-draw": SkillInfo("Paint.", refusal="g1d-draw needs grippers and wrist cameras; this G1 has no hands")}
+    s, _, _ = make(runner=runner, ui=ui, skills=skills, mode="gantry")
+    s.handle(parse("/skill g1-hello the people at the door"))
+    (name, request, confirm), = runner.requests
+    assert (name, request) == ("g1-hello", "the people at the door") and confirm == ui.confirm
+    assert runner.runs[0][:3] == ("skill", "g1-hello", "gantry") and s.counts["skills"] == 1
+    s.handle(parse("/skill g1d-draw"))
+    s.handle(parse("/skill g1-walkabout"))
+    s.handle(parse("/skill nope"))
+    out = capsys.readouterr().out
+    assert "refused: g1d-draw needs grippers and wrist cameras; this G1 has no hands" in out
+    assert "refused: skill g1-walkabout runs in standing mode only: /mode standing" in out
+    assert "refused: no skill 'nope' (/skills lists them)" in out and len(runner.runs) == 1
+    listed = s.skills()
+    assert "  · /skill g1-hello  Say hello." in listed and not any("g1d-draw" in x or "walkabout" in x for x in listed)
+
+
+def test_the_skill_menu_reads_skills(tmp_path, monkeypatch):
+    from g1.session import skill_menu
+    from g1.skills import skill as sk
+    from tests.skills.conftest import write_skill
+    write_skill(tmp_path, "g1-hello", files={"g1.json": '{"hears": true, "modes": ["gantry"]}'})
+    write_skill(tmp_path, "g1d-pick")
+    write_skill(tmp_path, "g1-hidden", files={"g1.json": '{"session": false}'})
+    (tmp_path / "g1-broken").mkdir()
+    (tmp_path / "g1-broken" / "SKILL.md").write_text("no frontmatter")
+    monkeypatch.setattr(sk, "DIR", tmp_path)
+    m = skill_menu()
+    assert sorted(m) == ["g1-hello", "g1d-pick"]
+    assert m["g1-hello"].hears and m["g1-hello"].modes == ("gantry",) and m["g1-hello"].refusal is None
+    assert "no hands" in m["g1d-pick"].refusal
