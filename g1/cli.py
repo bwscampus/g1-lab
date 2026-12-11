@@ -378,6 +378,10 @@ COMMANDS = {
                    "one routine on the robot (--view: its camera in a browser), or on the twin with --sim; "
                    "tasks run from g1 start's /task",
                    "g1.cli:run_main"),
+    "skill": Command(("g1 skill list | import SOURCE | check NAME",),
+                     "the skills in skills/ (Unitree RobotSkills' structure): list them, import one from a folder or "
+                     "a git URL (pinned to its commit), check one (valid, its venv, its offline tests)",
+                     "g1.skills.cli:main"),
     "twin": Command(("g1 twin fetch | status",), "the twin's model, walker and room assets", "g1.twin.main:main"),
 }
 

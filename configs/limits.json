@@ -198,6 +198,10 @@
     "sim_viewer_hold_s":          {"value": 2.0,    "unit": "s",      "source": "repo",       "note": "in-process twin (tests) with a viewer: the window stays open this long after the run"},
 
     "max_time_s":                 {"value": 120.0, "unit": "s",     "source": "repo",       "note": "longest a program may run before the runner stops it (raise it for search)"},
+    "skill_fetch_timeout_s":      {"value": 300.0, "unit": "s",     "source": "guess",      "note": "g1 skill import: longest a git clone or checkout of the skill's repository may take"},
+    "skill_install_timeout_s":    {"value": 900.0, "unit": "s",     "source": "guess",      "note": "longest building a skill's own venv may take (each step: uv venv, then installing its requirements.txt; Unitree's g1d-draw pulls pinocchio and OpenCV)"},
+    "skill_tests_timeout_s":      {"value": 600.0, "unit": "s",     "source": "guess",      "note": "g1 skill check: longest a skill's offline tests may run in its venv before its process group is ended"},
+    "skill_kill_grace_s":         {"value": 2.0,   "unit": "s",     "source": "guess",      "note": "a skill process group that is stopped gets SIGTERM, then SIGKILL after this long"},
     "settle_min_s":               {"value": 0.5,   "unit": "s",     "source": "guess",      "note": "shortest stand-still before a frame is taken, so StopMove has landed"},
     "settle_pos_tol_rad":         {"value": 0.03,  "unit": "rad",   "source": "gpt-policy", "note": "settled when every commanded joint is this close to its command; tuned for their arm, sim arms reach 0.019"},
     "settle_vel_tol":             {"value": 0.05,  "unit": "rad/s", "source": "gpt-policy", "note": "settled when every commanded joint is slower than this"},

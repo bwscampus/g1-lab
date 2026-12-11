@@ -161,7 +161,7 @@ def test_g1_has_its_commands_and_run_three_flags(capsys):
     out = (main([]), capsys.readouterr().out)
     assert out[0] == 0 and "g1 run NAME --sim" in out[1] and "g1 start --mode" in out[1]
     from g1.cli import COMMANDS
-    assert sorted(COMMANDS) == ["run", "start", "twin"]
+    assert sorted(COMMANDS) == ["run", "skill", "start", "twin"]
     with pytest.raises(SystemExit):
         main(["fly"])
     assert "unknown command" in capsys.readouterr().err
