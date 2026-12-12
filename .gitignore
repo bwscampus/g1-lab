@@ -219,11 +219,8 @@ __marimo__/
 runs/
 assets/
 
-# task runs
-tasks/*/runs/
-tasks/*/results.jsonl
-routines/*/runs/
-routines/*/results.jsonl
+# skill runs (passes.json and demos/ are committed)
+skills/*/runs/
 skills/*/results.jsonl
 
 # the robot's knowledge base: per robot (g1/knowledge.py); README and SOUL.example are tracked

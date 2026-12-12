@@ -249,6 +249,19 @@ def test_a_waist_locked_skill_cannot_look(skill, tmp_path):
     assert "no g1 tool 'look'" in obs_of(dec)[1]["previous_result"]["error"]
 
 
+
+def test_a_nested_routine_skill_keeps_its_robot_safeguards(skill, tmp_path):
+    from g1.cli import routine_refusal
+    assert "has not passed on the twin" in routine_refusal("g1-tpose", "gantry")
+    agent, dec, rec = agent_for(skill, [("run", {"command": "g1 tool play_routine --routine g1-tpose"}),
+                                        ("done", {"summary": "s", "hindsight": ""})], tmp_path)
+    agent.routine_gate = lambda name: routine_refusal(name, "gantry")
+    assert run(agent, check(Scripted(), mode="gantry"), max_time=120) is True
+    agent.close()
+    err = obs_of(dec)[1]["previous_result"]["error"]
+    assert err.startswith("tool_rejected: g1-tpose has not passed on the twin in gantry mode")
+
+
 def test_a_skill_that_does_not_see_takes_no_frames(skill, tmp_path):
     cfg = json.loads((skill.dir / "g1.json").read_text())
     (skill.dir / "g1.json").write_text(json.dumps({**cfg, "camera": False}))
@@ -381,3 +394,29 @@ def test_stopping_a_skill_clears_a_pending_console_confirmation(skill, tmp_path)
     agent.on_interrupt("ctrl_c")
     t.join(timeout=2.0)
     assert not console.asking and ans and ans[0]["answer"] == "no"
+
+
+def test_g1_tool_cli_reference_and_check_mode(capsys):
+    from g1.cli import main
+    assert main(["tool", "help"]) == 0
+    out = capsys.readouterr().out
+    assert "g1 tool look" in out and "g1 tool see" in out and "g1 tool status" in out
+    assert main(["tool", "look", "--yaw_deg", "500"]) == 0
+    assert "ok: g1 tool look --yaw_deg 145.0" in capsys.readouterr().out
+    assert main(["tool", "no_such_tool"]) == 2
+    assert "no g1 tool 'no_such_tool'" in capsys.readouterr().out
+
+
+def test_g1_tool_see_and_status_in_runner(skill, tmp_path):
+    from g1.core.action import Obs
+    from g1.camera import Frame
+    agent, dec, rec = agent_for(skill, [], tmp_path)
+    agent._env_step = 2
+    agent._arm_up = False
+    status = agent._status(Obs(q=np.zeros(29), qd=np.zeros(29), tau=np.zeros(29)))
+    assert status["status"] == "completed" and status["walks"] is False and status["decisions_left"] == 10
+    img = np.full((6, 8, 3), [10, 20, 30], dtype=np.uint8)
+    obs = Obs(q=np.zeros(29), qd=np.zeros(29), tau=np.zeros(29), frame=Frame(img, seq=1, stamp=0.0))
+    seen = agent._see(obs)
+    assert seen["file"] == "work/see-1.png" and (agent.work / "see-1.png").is_file()
+    assert "work/see-1.png" in agent._attached

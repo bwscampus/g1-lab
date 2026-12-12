@@ -45,7 +45,7 @@ def test_a_stored_move_plays_in_550_and_ends_in_802(capsys):
 def test_the_session_plays_a_move_on_the_twin_and_returns_to_the_callers_fsm():
     twin, link, m = moves_on(200)
     menu = talk_menu(m.inventory())
-    s = Session(Microphone(link.now), link.audio(), m, None, menu, mode="standing", routines={}, tasks={},
+    s = Session(Microphone(link.now), link.audio(), m, None, menu, mode="standing", routines={}, skills={},
                 runner=lambda *a, **k: {"ok": True}, ui=ScriptedUI(), sleep=link.sleep, now=link.now)
     s._refresh_fsm()
     s.run_skill("move", "590")

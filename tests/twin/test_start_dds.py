@@ -33,13 +33,13 @@ def in_order(out, *parts):
 
 
 def test_the_session_runs_on_the_twin_standing(tmp_path):
-    out, code = start(tmp_path, "standing", "/fsm", "/move twin wave", "/routine tpose", "/say hello", "/status", "/exit")
+    out, code = start(tmp_path, "standing", "/fsm", "/move twin wave", "/routine g1-tpose", "/say hello", "/status", "/exit")
     assert code == 0, out
     in_order(out, "twin: serving", "standing mode on the twin (DDS domain", "2 built-in moves",
              "FSM 4 (locked stand) -> 802",
              ">>> /fsm", "> 802",
              ">>> /move twin wave", "FSM 550", "done; FSM 802",
-             ">>> /routine tpose", "== tpose (routine) @ the twin, mode standing ==", "twin: pelvis z =",
+             ">>> /routine g1-tpose", "== g1-tpose (routine) @ the twin, mode standing ==", "twin: pelvis z =",
              "result: success",
              ">>> /say hello", "twin: says 'hello'",
              ">>> /status", "verdict:  link ok, FSM",
@@ -48,10 +48,10 @@ def test_the_session_runs_on_the_twin_standing(tmp_path):
 
 
 def test_the_session_runs_on_the_twin_in_the_gantry(tmp_path):
-    out, code = start(tmp_path, "gantry", "/move twin wave", "/routine tpose", "/exit")
+    out, code = start(tmp_path, "gantry", "/move twin wave", "/routine g1-tpose", "/exit")
     assert code == 0, out
     in_order(out, "twin: serving", "gantry rope", "FSM 1 (damp) -> 4 (locked stand) -> 200",
              ">>> /move twin wave", "refused:",
-             ">>> /routine tpose", "@ the twin, mode gantry", "result: success",
+             ">>> /routine g1-tpose", "@ the twin, mode gantry", "result: success",
              "left in FSM 200", "twin: stopped")
     assert not twins_left()

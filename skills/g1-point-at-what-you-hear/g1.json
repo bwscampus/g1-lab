@@ -1,0 +1,12 @@
+{
+  "robot": "g1",
+  "objective": "Listen for requests. When someone asks you to point at something, find it by turning your waist, point at it with your right arm, then lower your arm and listen for the next request. If you cannot find it or did not understand, say so and keep listening. When you are told to stop (for example \"stop\" or \"that's all\"), lower your arm if it is raised and finish with done.",
+  "modes": [
+    "gantry",
+    "standing"
+  ],
+  "max_decisions": 120,
+  "max_time_s": 750,
+  "hears": true,
+  "session": false
+}

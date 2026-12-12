@@ -378,6 +378,27 @@ class SkillAgent(Agent):
         return {"status": "completed", "path": path, "width": int(w), "height": int(h),
                 "shown": "with the next observation"}
 
+    def _see(self, obs: Obs) -> dict:
+        if not self.sees:
+            raise ValueError("g1 tool see: this skill does not see (g1.json camera false)")
+        if obs.frame is None:
+            raise ValueError("g1 tool see: no camera frame yet")
+        self._seen = getattr(self, "_seen", 0) + 1
+        rel = f"{WORK}/see-{self._seen}.png"
+        self.work.mkdir(parents=True, exist_ok=True)
+        images.write_png(self.work / f"see-{self._seen}.png", obs.frame.image)
+        h, w = obs.frame.image.shape[:2]
+        self._attached[rel] = obs.frame.image
+        return {"status": "completed", "file": rel, "width": int(w), "height": int(h),
+                "shown": "with the next observation"}
+
+    def _status(self, obs: Obs) -> dict:
+        log = getattr(getattr(self, "_env", None), "sdk_log", None) or []
+        failed = [c for c in log if c.get("code") not in (0, None)]
+        return {"status": "completed", "walks": self.can_walk, "turns_waist": bool(self.spec["turns_waist"]),
+                "tilts_waist": bool(self.spec["tilts_waist"]), "right_arm_up": bool(self._arm_up),
+                "decisions_left": self.max_decisions - self._env_step, "failed_robot_calls": len(failed)}
+
     def _ask(self, question: str) -> dict:
         if self.confirm is None:
             return {"status": "completed", "question": question, "answer": None,
@@ -400,6 +421,12 @@ class SkillAgent(Agent):
         return self._background(t, d, lambda: self._execute(cmd, argv, line))
 
     def _g1_tool(self, t: float, obs: Obs, d: Decision, argv: list[str]) -> Action:
+        if argv and argv[0] in gtool.RUNNER_LINES and not gtool.help_requested(argv):
+            if len(argv) > 1:
+                return self._reject(t, obs, "run", f"tool_rejected: g1 tool {argv[0]} takes no arguments",
+                                    raw=d.raw, arguments=d.arguments)
+            line = self._see if argv[0] == "see" else self._status
+            return self._answer(t, obs, d, lambda: line(obs))
         if gtool.help_requested(argv):
             try:
                 gtool.parse(argv, self.g1_tools, self.robot_menu)

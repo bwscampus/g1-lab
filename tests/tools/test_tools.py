@@ -27,7 +27,7 @@ EXTREMES = {                       # (extreme args, cheap args for the pairwise 
     "look": ([{"yaw_deg": -45.0}, {"yaw_deg": 45.0, "seconds": 0.5}, {"yaw_deg": 145.0, "seconds": 3.0}, {"yaw_deg": -145.0, "seconds": 3.0}], {"yaw_deg": 45.0}),
     "point": ([{"down_deg": 0.0, "rise_s": 0.8, "hold_s": 0.5}, {"down_deg": 60.0}], {"hold_s": 0.5, "rise_s": 1.0}),
     "hold": ([{"seconds": 0.1}, {"seconds": 30.0}], {"seconds": 0.5}),
-    "play_routine": ([{"routine": "tpose"}, {"routine": "sixseven"}], {"routine": "tpose"}),
+    "play_routine": ([{"routine": "g1-tpose"}, {"routine": "g1-sixseven"}], {"routine": "g1-tpose"}),
 }
 
 
@@ -126,7 +126,7 @@ def test_point_moves_only_the_right_arm_and_keeps_it_up_until_lower_arm():
     assert segs[-1].goal == segs[0].goal                         # it ends pointing: the next image shows the arm
     lower = TOOLS["lower_arm"]()
     assert lower.segments()[-1].goal == {j: STAND[j] for j in R_ARM}
-    assert (raises_arm(p), raises_arm(lower), raises_arm(TOOLS["look"](yaw_deg=10)), raises_arm(TOOLS["play_routine"](routine="tpose"))) == \
+    assert (raises_arm(p), raises_arm(lower), raises_arm(TOOLS["look"](yaw_deg=10)), raises_arm(TOOLS["play_routine"](routine="g1-tpose"))) == \
         (True, False, None, False)
     # a chain that ends pointing lowers the arm before it hands back
     from g1.tools import parse_chain
@@ -241,7 +241,7 @@ def test_menu_and_parse():
     hold_default = TOOLS["hold"].schema()["properties"]["seconds"]["default"]
     assert parse_tool("hold").args == {"seconds": hold_default, "note": ""}              # defaults fill in
     assert parse_tool("look:10:2").args == {"yaw_deg": 10.0, "seconds": 2.0, "note": ""}  # positional, in params order
-    assert parse_tool("play_routine:tpose").args == {"routine": "tpose", "note": ""}
+    assert parse_tool("play_routine:g1-tpose").args == {"routine": "g1-tpose", "note": ""}
     with pytest.raises(KeyError):
         parse_tool("fly:1")
     with pytest.raises(ValueError):
@@ -249,7 +249,7 @@ def test_menu_and_parse():
 
 
 def test_chain_seeds_each_tool_from_the_last_command():
-    c = parse_chain("walk_forward:0.5,turn:45,play_routine:tpose")
+    c = parse_chain("walk_forward:0.5,turn:45,play_routine:g1-tpose")
     assert isinstance(c, Chain) and c.name == "walk_forward+turn+play_routine"
     assert [t.name for t in c.tools] == ["walk_forward", "turn", "play_routine"]          # routines chain too
     env = sim_env()
@@ -297,7 +297,7 @@ def test_every_tool_is_well_defined_and_runs_with_its_defaults():
         args = {}
         for k, spec in schema["properties"].items():
             if k in schema["required"] and "default" not in spec:
-                args[k] = ((spec["enum"][0] if "enum" in spec else "tpose" if k == "routine" else "n")
+                args[k] = ((spec["enum"][0] if "enum" in spec else "g1-tpose" if k == "routine" else "n")
                            if spec.get("type") == "string" else spec.get("minimum", 0)
                            if spec.get("type") in ("number", "integer") else {} if spec.get("type") == "object"
                            else [{"joints": {"waist_yaw": 0.0}}] if spec.get("type") == "array" else "move")
