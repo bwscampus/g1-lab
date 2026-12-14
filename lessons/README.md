@@ -40,7 +40,7 @@ the class can interrupt between paragraphs, and a talked-over one is read again.
 | `[pause]` | waits for questions; goes on once nobody has spoken for `lesson_wait_s` (configs/limits.json), or at `next` |
 | `[ask: QUESTION]` | asks the class, waits for answers as `[pause]` does, answers them briefly |
 | `[move: NAME]` | a built-in gesture, by name or id (`/skills` lists them; standing mode only, skipped in gantry). Use stationary gestures only (greet, bow, salute), never a dance that steps |
-| `[routine: NAME]` | an upper-body routine (`routines/`); one with a base track is refused when the lesson loads |
+| `[routine: NAME]` | an upper-body routine skill (`skills/` with a `routine.json`); one with a base track is refused when the lesson loads |
 
 A wrong cue, an unknown routine or an empty section is an error naming the line when you type `/lesson`, never in
 the middle of class. A move this robot does not have, or one the mode does not allow, is a warning then and is

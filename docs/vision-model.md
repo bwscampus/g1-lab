@@ -26,7 +26,7 @@ reasoning_effort    sent as reasoning_effort (none|minimal|low|medium|high, or d
                     out); dropped if the server rejects it
 max_tokens          the reply budget, reasoning included
 temperature         sampling temperature
-agent               the agent loop: max_decisions (the default budget; a task's task.json may set its own),
+agent               the agent loop: max_decisions (the default budget; a skill's g1.json may set its own),
                     step_timeout_s, request_timeout_s, retries, image_width_px, jpeg_quality,
                     live_image_window, history_full_turns
 notes               why each value is what it is
@@ -43,18 +43,18 @@ median and longest think at the end of every run, and each step file's `response
 effort sent.
 
 Put the key in `.env` in the repo root (`cp .env.example .env`; git-ignored; exported
-variables win) or export it. A task with an `instruction` uses them; try one on the twin
-before spending a robot run: `g1 start --mode standing --sim`, then `/task point_at laptop`.
+variables win) or export it. A skill run uses them; try one on the twin
+before spending a robot run: `g1 start --mode standing --sim`, then `/skill g1-point-at laptop`.
 
 ## What the model is sent
 
-The model knows only what the robot knows: its tools, the camera, the task's objective and
+The model knows only what the robot knows: its tools, the camera, the skill's objective and
 rules, its own joints and commands, and its own earlier turns. Nothing about the room (where
 the table or a chair is, how far a wall is) and nothing only the twin knows (its true base
 pose), in sim as on the robot; GPT-Policy gives its model no scene layout either.
 
 The system prompt, once per run (`g1/agent/decider.py:instructions`): the robot and camera
-conventions, the joint table and sign conventions, the task's rules (`safety_notes`), the
+conventions, the joint table and sign conventions, the skill's rules (its SKILL.md and safety.md), the
 and the reply rules. The tools themselves (name, prompt, parameter schema) go with every request
 as OpenAI function definitions (`tools`, from `g1/tools` `function_schemas`). Then per decision one
 user message:
@@ -88,5 +88,5 @@ Roughly 0.5–1.5k tokens per image plus the text; a 30-decision run is on the o
 30–60k tokens, more with a reasoning model (its thinking counts against `max_tokens`; the
 budget in `configs/model.json` is a ceiling, not a cost). A reasoning model also takes
 longer per decision (10–30 s measured) — raise `agent.step_timeout_s` in `configs/model.json` if
-it times out. Each run's tokens are in its line of the task's `results.jsonl`. `--sim` runs in
+it times out. Each run's tokens are in its line of the skill's `results.jsonl`. `--sim` runs in
 real time, so the timings mean what they would on the robot.

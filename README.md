@@ -7,24 +7,25 @@ state, picks a tool from a menu and fills in its arguments; the host plans the m
 checks it against the joint and speed limits, runs it, waits for the joints to settle and
 reports what happened; the model looks again. `g1 start` sits on top, a Claude-Code-style session:
 the robot listens and you type, and for each thing said it answers or chooses what the robot does: a built-in (Unitree's own dances and walking),
-a routine (our fixed joint motion) or a task. All of it runs on a MuJoCo twin of the robot and on the robot.
+a routine (our fixed joint motion) or a skill. All of it runs on a MuJoCo twin of the robot and on the robot.
 
 ```
 g1 start --mode standing             # the session: it listens, you type (/help); Esc stops a skill, Ctrl-C twice exits
-g1 start --mode standing --sim       # the same session on the twin, in the MuJoCo window (/task point_at laptop: needs a model key)
-g1 run tpose --sim                   # a routine on the twin, in the MuJoCo window: the robot code, over DDS
-g1 run tpose --mode gantry           # the routine on the robot, hanging in a gantry (never walks); --view: its camera
+g1 start --mode standing --sim       # the same session on the twin, in the MuJoCo window (/skill g1-point-at laptop: needs a model key)
+g1 run g1-tpose --sim                # a routine on the twin, in the MuJoCo window: the robot code, over DDS
+g1 run g1-tpose --mode gantry        # the routine on the robot, hanging in a gantry (never walks); --view: its camera
 g1 twin fetch                        # once: the twin's model, walker and room
+g1 skill list|import SOURCE|check NAME   # the skills in skills/; import one from Unitree RobotSkills or any git repo
+g1 tool help                         # the robot's tools as command lines (what a skill moves the robot with)
 ```
 
-That is the whole command line. In g1 start, `/task NAME` runs a task, `/move` a built-in, `/status`
+That is the whole command line. In g1 start, `/skill NAME [REQUEST]` runs a skill, `/routine NAME` a routine, `/move` a built-in, `/status`
 asks whether it is the link or the robot refusing (read-only), `/lidar on` maps with the head lidar
-(a live 3D view at :8766; `off` saves the map), `/help` lists the rest. `g1 run` plays routines only.
+(a live 3D view at :8766; `off` saves the map), `/help` lists the rest. `g1 run` plays routine skills only.
 Measuring and training live in [bwscampus/rl-training](https://github.com/bwscampus/rl-training)
-(`g1-training/`: `g1t bench SUITE` runs the demo tasks, find_the_mug, point_at_the_laptop,
-sit_in_the_chair and the rest, on the twin headless; `g1t trace compare RUN_A RUN_B` says how far
-the twin is from the robot); it depends on this repo, never the reverse. Everything else lives in a file: what to do in the task's
-`task.json`, every number and default in `configs/limits.json`, which model is asked in
+(`g1-training/`: `g1t bench SUITE`, parked until it is moved to skills: it still reads the retired `tasks/`; `g1t trace compare RUN_A RUN_B` says how far
+the twin is from the robot); it depends on this repo, never the reverse. Everything else lives in a file: what a skill does in its
+`SKILL.md` and `g1.json`, every number and default in `configs/limits.json`, which model is asked in
 `configs/model.json`, and in
 `.env` only what is private to one machine: the model's key and the robot's address and key. `G1_VERBOSE=1` prints every SDK call and a health line a second.
 
@@ -34,16 +35,19 @@ The words to know, the first two GPT-Policy's:
   `params` and a `segments()` method in one Python class. It ends by construction (a motion
   has a duration) and never watches the camera while it runs: the model is the closed loop.
   **Students write tools**: a file in `g1/tools/`.
-* a **task** is a folder under `tasks/` with a `task.json` and no code: an `instruction` the
-  model works on (with the scene, safety notes and the budget), shown the **demos** a person
-  promoted from earlier successful runs. **Students write tasks.**
-* a **routine** is a folder under `routines/` with a `routine.json`: our reference motion as a
-  timeline (upper-body joint keyframes or recorded samples, base velocity windows, onboard
-  gestures), played start to finish with no model. **Students write routines.**
+* a **skill** is a folder under `skills/` in Unitree RobotSkills' structure (the Agent Skills
+  standard): a `SKILL.md` the model follows, a `safety.md`, a `g1.json` (its objective, modes and
+  budget) and, for the twin, a `twin.json` the model never sees. The model works through it one
+  `g1 tool` call at a time, shown the **demos** a person promoted from earlier successful runs.
+  A skill may bring scripts of its own; they run in its own venv, in a sandbox with no network.
+  **Students write skills**, and `g1 skill import` brings in Unitree's.
+* a **routine** is a skill with a `routine.json`: our reference motion as a timeline (upper-body
+  joint keyframes or recorded samples, base velocity windows, onboard gestures), played start to
+  finish with no model.
 * a **built-in** comes with the robot: Unitree's stored dances and gestures, and its walking.
 
 The menu the model gets: `move`, `arm_path`, `hold`, `check`, `say` (the onboard
-text-to-speech), `wave_hand`/`shake_hand` (onboard gestures), `play_routine` (an upper-body routine),
+text-to-speech), `wave_hand`/`shake_hand` (onboard gestures), `play_routine` (an upper-body routine skill),
 `done`, `give_up`.
 
 ## Install
@@ -72,11 +76,11 @@ motion can knock it over, which fails the run. `g1 twin fetch` copies the model 
 pinned commits (sha256-checked; the walker's weights are under the NVIDIA Open Model License). Check:
 
 ```
-g1 run tpose --sim                   # the MuJoCo window opens, the arms go out to a T and back, PASS, it closes
+g1 run g1-tpose --sim                # the MuJoCo window opens, the arms go out to a T and back, PASS, it closes
 pytest                               # ~120 tests on the twin in-process, headless (~2 min); pytest -m dds: over DDS
 ```
 
-### 2. The model — to run a task with an instruction
+### 2. The model — to run a skill
 
 ```
 cp .env.example .env            # git-ignored; exported variables win over it
@@ -89,7 +93,7 @@ file holds the provider, a model id for each, `reasoning_effort`, `max_tokens` a
 every other setting is in `configs/limits.json` (see `docs/vision-model.md`). Then:
 
 ```
-g1 start --mode standing --sim       # then /task point_at laptop: a whole task on the twin; recorded, no questions asked
+g1 start --mode standing --sim       # then /skill g1-point-at laptop: a whole skill on the twin; recorded
 ```
 
 ### 3. The robot — control, then the camera
@@ -116,10 +120,15 @@ cd unitree_sdk2_python && pip install -e .                      # installs cyclo
 
 Check without moving anything: `g1 start --mode standing`, then `/status` (read-only; prints the LowState
 rate, the FSM and a one-line verdict — `docs/running-on-the-robot.md` says what each means). Then the first
-motion, on a robot already standing under its own controller:
+motion. A skill runs on the robot only after it passed on the twin in the same mode (each passing `--sim`
+run records its mode's pass in `skills/g1-tpose/passes.json`: commit it), and standing only after a gantry
+run on the robot you approved in g1 start (it asks after the run; `g1 run` records no robot pass):
 
 ```
-g1 run tpose --mode standing         # takes the arms where they are, raises and lowers them, hands back
+g1 run g1-tpose --sim --mode gantry  # the twin, hanging: the gantry twin pass
+g1 run g1-tpose --sim                # the twin, standing: the standing twin pass
+g1 start --mode gantry               # hanging, then /routine g1-tpose; answer y if it did what it should
+g1 run g1-tpose --mode standing      # then on its feet, under its own controller
 ```
 
 **Camera: `unitree_webrtc_connect`.** Also not on PyPI; it brings `aiortc` and PyAV, which
@@ -148,8 +157,8 @@ Close the Unitree app (the robot takes one WebRTC client), then the real thing, 
 cannot watch at the same time, so this is the only live picture):
 
 ```
-g1 run tpose --mode standing --view     # a routine with the camera live
-g1 start --mode standing                # then /camera on, /task point_at laptop
+g1 run g1-tpose --mode standing --view  # a routine with the camera live
+g1 start --mode standing                # then /camera on, /skill g1-point-at laptop
 ```
 
 `docs/running-on-the-robot.md` has the pre-flight for walking, what the two modes do, and
@@ -188,24 +197,29 @@ import sim_env; print(run(parse_chain('bow:20:1:0.5:1,hold:1,bow:angle_deg=10'),
 onboard gestures, what `check` and the monitor do with it, and why no tool watches the
 camera.
 
-## Write a task
+## Write a skill
 
-`tasks/find_the_marker/task.json`:
+`skills/g1-find-the-marker/` (the name is the folder's: the robot, then the task):
 
-```json
-{"instruction": "find the marker and stop in front of it",
- "scene": "room", "objects": ["marker@1.2,-0.8"],
- "safety_notes": ["never walk backward without looking back first"],
- "max_decisions": 30, "max_time_s": 600,
- "notes": "for people; the model never sees this"}
+```
+SKILL.md     ---
+             name: g1-find-the-marker
+             description: Find the marker and stop in front of it. Use when ... (standing only: it walks).
+             ---
+             What to do, step by step, with `g1 tool NAME --arg value` lines.
+safety.md    its safety boundary: shown before every run, y/N
+g1.json      {"objective": "find the marker and stop in front of it", "modes": ["standing"],
+              "max_decisions": 30, "max_time_s": 600}
+twin.json    {"scene": "room", "objects": ["marker@1.2,-0.8"], "notes": "for people; the model never sees this"}
 ```
 
 ```
-g1 start --mode standing --sim       # then /task find_the_marker: one run on the twin (the session's twin places its objects)
+g1 skill check g1-find-the-marker    # valid? its venv and its offline tests
+g1 start --mode standing --sim       # then /skill g1-find-the-marker: one run on the twin (its pass is recorded)
 ```
 
-Every run lands under the task's `runs/` with every frame, decision and result and its
-`trace.npz`, and adds a line to `results.jsonl`. See `docs/writing-a-task.md`.
+Every run lands under the skill's `runs/` with every frame, decision and result and its
+`trace.npz`, and adds a line to `results.jsonl`. See `docs/writing-a-skill.md` and `skills/README.md`.
 
 ## Layout
 
@@ -219,20 +233,21 @@ g1/
   envs/           base (Env), monitor (the per-tick safety check), robot (RobotEnv: the G1 or the twin),
                   link (the SDK seam), sim (the in-process twin the tests use), scene (the room), trace
   twin/           the twin: model, walker, onboard controller, services, loopback, DDS bridge, TwinProcess
-  session.py      g1 start's engine: answers, or chooses a built-in, a routine or a task; mode, mic, camera, lidar
+  session.py      g1 start's engine: answers, or chooses a built-in, a routine or a skill; mode, mic, camera, lidar
   console.py      g1 start's terminal: the input box, status line, / commands; Esc stops, Ctrl-C twice exits
   routines.py     routines: the timeline format, its checks, compiled to the segments tools play
+  skills/         the skill format and importer, each skill's venv, the runner (/skill), g1 tool, the sandbox, the safeguards
   lidar.py        the head lidar through Unitree's SLAM: Scan (points + pose), MapAccumulator, write_pcd; g1 start's /lidar
   lidar_view.py   /lidar's live 3D view in a browser
   camera.py       the robot's head camera over WebRTC (a laptop) or straight from the video hub (on its Jetson); the twin's over shared memory; DirCamera replays frames
-  vlm.py          the Hugging Face client
+  vlm.py          the model client (Hugging Face or OpenRouter)
   agent/          agent (settle -> snapshot -> think -> act -> feedback), decider (the model I/O
-                  contract), episode (the run record), task (task.json), demos (in-context demos)
-tasks/            STUDENTS WRITE: one folder per task (task.json, demos/, runs/, results.jsonl)
-routines/         STUDENTS WRITE: one folder per routine (routine.json, motion.npz for recorded ones, runs/)
+                  contract), episode (the run record), task (a run spec), demos (in-context demos)
+skills/           STUDENTS WRITE: one folder per skill (SKILL.md, safety.md, g1.json, twin.json or routine.json,
+                  passes.json, demos/; runs/, results.jsonl and .venv/ are git-ignored)
 configs/limits.json   every limit and default, with its unit and where the number came from
 configs/model.json    which model is asked (provider, model id per provider) and how
-docs/             architecture, writing-a-tool, writing-a-task, writing-a-routine, running-on-the-robot, vision-model
+docs/             architecture, writing-a-tool, writing-a-skill, writing-a-routine, skill-runner, running-on-the-robot, vision-model
 tests/            pytest, mirroring g1/; everything runs on the twin in-process
 ```
 
@@ -242,7 +257,7 @@ gains and stand-ins: `configs/limits.json`, each entry with a unit, a note and a
 (`guess` = never verified, review these first).
 `G1_LIMITS=other.json g1 ...` swaps it for a run.
 
-**Ctrl-C is safe.** An interrupted run (Ctrl-C, the task's `max_time_s`, an error) never drops
+**Ctrl-C is safe.** An interrupted run (Ctrl-C, the skill's `max_time_s`, an error) never drops
 the arms where they are: the runner brings them from the last commanded pose to the stand pose
 over 3 s, then fades the arm_sdk weight to 0 over 2 s so the onboard controller takes over,
 base stopped from the first tick. Further Ctrl-Cs during that return, and during the robot's

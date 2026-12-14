@@ -49,9 +49,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--camera-fps", type=float, default=limits.get("twin_camera_fps"))
     p.add_argument("--no-camera", action="store_true", help="do not render the head camera")
     p.add_argument("--success", type=json.loads, default=None, metavar="JSON",
-                   help="the task's success criteria, scored on the twin (task.json success)")
+                   help="the task's success criteria, scored on the twin (twin.json success)")
     p.add_argument("--voices", type=json.loads, default=[], metavar="JSON",
-                   help="a person speaking to it: [{at_s, text}], heard on rt/audio_msg (task.json voices)")
+                   help="a person speaking to it: [{at_s, text}], heard on rt/audio_msg (twin.json voices)")
     p.add_argument("--laptop-audio", action="store_true",
                    help="this computer's speaker plays PlayStream and its mic is sent as the robot's mic multicast "
                         "(g1 start --sim's live voice)")

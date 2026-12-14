@@ -5,19 +5,20 @@
 | word | meaning here |
 |---|---|
 | **tool** | what the model picks, one per turn, and the host executes: a fixed motion (or a query) computed from its arguments, checked, executed, settled and reported. One class: name, prompt, `params`, `segments()`. Ends by construction. Visible to the model by default. |
-| **instruction** | the goal text the model is given (`task.json`'s `instruction`). |
-| **task** | a folder with an instruction and its context (scene, safety notes, budget, demos); no code. What `g1 start` runs (`/task`, or the model's choice). |
-| **routine** | ours, not GPT-Policy's: a reference motion (`routines/<name>/routine.json`), a timeline of tracks (upper body via arm_sdk, base via LocoClient, onboard gestures; full body kept, not played), compiled to segments and played start to finish with no model. |
+| **instruction** | the goal text the model is given (a skill's g1.json `objective`, with what the person asked). |
+| **skill** | a folder in Unitree RobotSkills' structure (`skills/<robot>-<task>/`: SKILL.md, safety.md, g1.json, twin.json; the Agent Skills standard), the one shape for what the robot can be asked to do. The model works through it one `g1 tool` call at a time; its own scripts run in its venv, sandboxed. What `g1 start` runs (`/skill`, or the model's choice); `g1 skill import` brings in Unitree's. `docs/writing-a-skill.md`, `docs/skill-runner.md`. |
+| **routine** | ours, not GPT-Policy's: a reference motion (a skill with a `routine.json`, `skills/g1-tpose/`), a timeline of tracks (upper body via arm_sdk, base via LocoClient, onboard gestures; full body kept, not played), compiled to segments and played start to finish with no model. |
 | **built-in** | ours: a motion that comes with the robot and runs on Unitree's controller (stored dances and gestures, walking); the session's `/move` and the model's `move`. |
-| **demo** | ours: a successful earlier run of a task, promoted by a person, shown to the model at the head of every request of the next run (`g1/agent/demos.py`). |
+| **demo** | ours: a successful earlier run of a skill, promoted by a person, shown to the model at the head of every request of the next run (`g1/agent/demos.py`). |
 | **observation** | the one JSON object a turn sends: instruction, images, measured state, extra, `previous_result`. |
 | **decision** | the model's reply: `{"name": tool, "arguments": {...}}`, validated against the tool's schema. |
 | **execution result** | what the host reports after a tool: residuals, the commanded base displacement, a settle report — or why nothing ran. |
-| **verdict** | the success/failed label after the run: a human's on the robot, the twin's on `--sim` when the task has `success` criteria (`outcome_source` says which). `done` is the model's conclusion, not the label; `false_done` marks a `done` the twin did not confirm. |
+| **verdict** | the success/failed label after the run: a human's on the robot, the twin's on `--sim` when the skill has `success` criteria (twin.json) (`outcome_source` says which). `done` is the model's conclusion, not the label; `false_done` marks a `done` the twin did not confirm. |
 
-Retired words: skill, policy, primitive, goal. Nothing in the repo is called a policy (that word comes
+Retired words: policy, primitive, goal; and *task* as a folder: `tasks/` and `routines/` were retired 2026-12-11, and
+what the robot can be asked to do is a skill (`g1/agent/task.py` keeps the run-spec plumbing under its old name). Nothing in the repo is called a policy (that word comes
 back with the first trained closed-loop controller). `g1 start` is the session: for each thing it hears or you
-type it answers or chooses a built-in, a routine or a task (never authoring one); you can also call any
+type it answers or chooses a built-in, a routine or a skill (never authoring one); you can also call any
 of them directly; Esc stops what runs to a safe neutral, Ctrl-C twice exits (`docs/running-on-the-robot.md`).
 
 ## The loop
@@ -80,7 +81,7 @@ reason.
 
 ## The menu
 
-Offered to the model (`menu(allow_base, has_loco, hears)` hides what an env or task cannot do; `--mode gantry` hides walking):
+Offered to the model (`menu(allow_base, has_loco, hears)` hides what an env or skill cannot do; `--mode gantry` hides walking):
 
 ```
 move(dx_m, dy_m, dyaw_deg)      one base displacement -> LocoClient.Move (translate, then turn)   ≙ move_to
@@ -90,7 +91,7 @@ point(down_deg, rise_s, hold_s) the right arm straight out where the torso faces
 point_to(x_px, y_px, distance_m) the same, aimed by the host at a pixel and a distance (waist + arm in one move; aim reports the miss)
 lower_arm(seconds)              the right arm back down (a run that ends pointing lowers it before the hand-back)
 hold(seconds)                   stand still
-listen(seconds)                 hold until someone speaks (a task that hears; heard has it)     ours, not in GPT-Policy
+listen(seconds)                 hold until someone speaks (a skill that hears; heard has it)     ours, not in GPT-Policy
 check(tool, arguments)          dry-run without moving                                          ≙ check_path
 wave_hand / shake_hand          the onboard controller's own gestures (the twin plays stand-ins) ≙ set_gripper
 say(text, pause_s)              the onboard text-to-speech; the twin prints it                   ours, not in GPT-Policy
@@ -124,7 +125,7 @@ release); the monitor runs report-only. Never call the SDK from `step`.
 **The twin** (`g1 run ROUTINE --sim`): `TwinProcess` (`g1/twin/main.py`) starts the twin as its
 own process for the run's scene, on the loopback interface and a private DDS domain
 (`g1/twin/bridge.py`: SDK RPC servers for sport, voice, arm, motion_switcher and the twin's own
-`Begin` and `Summary`, `rt/lowstate` at 500 Hz, `rt/arm_sdk`, `rt/audio_msg` with a task's scripted `voices` and its
+`Begin` and `Summary`, `rt/lowstate` at 500 Hz, `rt/arm_sdk`, `rt/audio_msg` with a skill's scripted `voices` and its
 speaker's `play_state`; the head camera in shared memory), runs the
 same `RobotEnv` against it in real time, and stops it. The twin is unitree_mujoco's 29-DoF G1
 (free base, torque motors at the real limits, a PD loop every 2 ms physics step) behind a
@@ -146,7 +147,7 @@ or a fall (the twin's `Summary`) and aborts after `max_violations`.
 The tests use `SimEnv` (`g1/envs/sim.py`), the same `RobotEnv` with the link swapped for an
 in-process loopback that steps the twin in lockstep on sim time: about 30x real time headless,
 and two runs are bit-identical. Every run writes `trace.npz`; g1-training's `g1t trace compare` reports how far
-the twin's joints are from the robot's on the same task, and the twin's `twin_*` limits are
+the twin's joints are from the robot's on the same skill, and the twin's `twin_*` limits are
 what to tune until they agree.
 
 Where the twin knowingly departs from the robot: its walker is not Unitree's onboard controller
@@ -162,32 +163,32 @@ the old one fell to, and landed a 3 m walk within 4 cm. Its weights are under th
 Model License; `g1 twin fetch` downloads them, they are never committed.
 
 **One twin, many runs** (`g1 start --sim`): the session starts one `TwinProcess` for its whole life (the
-room and objects of its tasks, `--laptop-audio`) and hands its iface and domain to every client it
-opens, since the SDK's DDS setup is one per process; `run_once(twin=)` runs each routine and task on it
+room and objects of its skills, `--laptop-audio`) and hands its iface and domain to every client it
+opens, since the SDK's DDS setup is one per process; `run_once(twin=)` runs each routine and skill on it
 instead of starting its own. `RobotEnv.reset` sends the twin service's `Begin` (the run's `success` and
 `voices`) on every `--sim` run, so the twin scores each run from its own start, wherever it was started.
 For the session the twin also answers what only `g1 start` asks: FSMs 501/801/802, stand-in stored moves
 (GetMimicMotion, 550<id>, ending in 802), an empty arm-action list, and PlayStream/PlayStop on this
 computer's speaker with its microphone sent as the robot's mic multicast (`g1/twin/audio.py`).
 
-**Ctrl-C, the task's `max_time_s` and any exception** run `safe_return` first: from the last commanded
+**Ctrl-C, the skill's `max_time_s` and any exception** run `safe_return` first: from the last commanded
 pose to STAND over 3 s, the weight from where it was to 0 over 2 s, base stopped, at 50 Hz
 with no gap, SIGINT ignored throughout and through the robot's hand-over. There is
 deliberately no second-Ctrl-C escape.
 
 ## The record
 
-`tasks/<name>/runs/<ts>_<env>_<instruction>_<outcome>/` (`<env>` is `sim` or `robot`, from `--sim`),
+`skills/<name>/runs/<ts>_<env>_<instruction>_<outcome>/` (`<env>` is `sim` or `robot`, from `--sim`),
 four kinds of file and nothing else (`g1/agent/episode.py`):
 
-* `summary.json`: which run and what happened, on one screen: task, instruction, env, mode, model,
+* `summary.json`: which run and what happened, on one screen: skill, instruction, env, mode, model,
   times; outcome, its source, the model's own outcome, `end_reason` (done, give_up,
   budget_exhausted, step_timeout, quota, model_overloaded, model_error, no_frame, interrupted,
   max_time, error; a tools run: completed, checks_failed), error; decisions used of max, the tool
   sequence, the model's closing words; usage totals; health (the joint check and violations, tick
   overruns, SDK failures, on the twin whether it fell, its true pose and torque-limit time); an
   interruption and its safe return; SDK calls made outside any step (bring-up).
-* `config.json`: how the run was set up: the task as loaded, env, mode, camera, the model settings,
+* `config.json`: how the run was set up: the skill as loaded, env, mode, camera, the model settings,
   the tools on offer (name, prompt, parameter schema), the system prompt, every
   limit, versions, and the code: `{head, snapshot, ref}`. A dirty tree is saved as a commit on HEAD
   kept by `refs/g1-runs/<sha>` (`task.code_snapshot`, a temporary index: nothing else moves), so
@@ -207,14 +208,14 @@ four kinds of file and nothing else (`g1/agent/episode.py`):
 `summary.json`'s `health` also says whether the run's timing can be trusted: `overrun_fraction` (ticks
 more than one tick late), `max_tick_gap_s`, `load_avg`, and `timing: degraded` above the limit
 `overrun_fraction_max`. A loaded machine makes the arms lag their commands, so a degraded run says
-little about the task.
+little about the skill.
 
-The verdict wins the outcome. On `--sim` a task with `success` criteria is scored by the twin from its
+The verdict wins the outcome. On `--sim` a skill with `success` criteria is scored by the twin from its
 truth (`g1/twin/core.py` `Evaluator`: the arm's ray to a target, how far the feet moved, forbidden
 contacts, a fall) and labelled from it (`outcome_source: twin`); the model never sees the criteria. On
 the robot it is the human's. A model conclusion with neither is `unreviewed`. A tools run
 has `summary.json` (its checks decide), `config.json` and `trace.npz`. Each run adds a line to the
-task's `results.jsonl` (the summary's comparable fields). A new file is a deliberate change: the
+skill's `results.jsonl` (the summary's comparable fields). A new file is a deliberate change: the
 tests assert the exact set.
 
 ## Conventions

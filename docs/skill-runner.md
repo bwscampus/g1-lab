@@ -52,6 +52,10 @@ The model's tools:
   (no walking tools when the skill or the mode keeps the base still, no waist tools when the waist is
   locked). It runs exactly as the agent runs any tool: clamped to its ranges, dry-run from the commanded
   pose, executed, settled and reported. `g1 tool help` lists them.
+* `g1 tool see` (the head camera's newest frame, saved to `work/see-N.png` and shown with the next
+  observation) and `g1 tool status` (mode, walking, the waist, the right arm, the budget left and failed
+  robot calls; nothing moves): answered by the runner itself. Outside a run, `g1 tool NAME --arg v ...`
+  only checks the line (`ok: ...` or why not) and moves nothing.
 * the skill's own files: `scripts/NAME`, `python FILE`, `python -m MODULE`, `bash FILE`, with the skill's
   venv; each in its own process group, inside the sandbox (no network, writes only to the run's `work/`,
   g1-lab's .env unreadable), ended with its group after

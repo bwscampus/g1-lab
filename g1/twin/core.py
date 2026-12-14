@@ -15,12 +15,12 @@ the physics loop never interleave mid-step.
 ``--mode gantry`` hangs the torso from a rope above its standing height (slack
 while it stands, taut when it sags), so Damp leaves it hanging instead of fallen.
 
-A task's ``success`` (task.json) is scored here, every control tick, from the
+A task's ``success`` (the skill's twin.json) is scored here, every control tick, from the
 simulator's truth (``Evaluator``): the robot cannot say whether it pointed at the
 laptop, the twin can. The verdict reaches the records through the Summary call,
 never the model.
 
-A task's ``voices`` (task.json) are a person speaking to it: each line goes out on
+A task's ``voices`` (twin.json) are a person speaking to it: each line goes out on
 rt/audio_msg ``at_s`` after the program takes over (the first rt/arm_sdk message), in
 the robot's speech-recognition JSON, and its TtsMaker calls report play_state 1 then 0
 over the time the speech would take. ``audio_out()`` is what the transports deliver.

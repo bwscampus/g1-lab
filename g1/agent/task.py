@@ -143,7 +143,7 @@ def load_task(directory: Path | str, fill: Optional[dict] = None) -> dict:
         where = ".".join(str(p) for p in e.absolute_path) or "task.json"
         message = e.message
         if e.validator == "additionalProperties" and "'tools'" in e.message:
-            message = "a task is an instruction; a fixed motion is a routine (routines/<name>/routine.json)"
+            message = "a task is an instruction; a fixed motion is a routine (a skill with skills/<name>/routine.json)"
         raise ValueError(f"{path}: {where}: {message}") from None
     task: dict[str, Any] = {k: spec.get("default") for k, spec in SCHEMA["properties"].items()}
     task.update(data)
