@@ -11,13 +11,15 @@ finish with no model in the loop: `g1 run NAME` plays it, `g1 start` can choose 
 ```
 mkdir skills/g1-salute                 # SKILL.md, safety.md, g1.json, routine.json
 g1 skill check g1-salute               # valid? (g1.json modes must match routine.json's)
-g1 run g1-salute --sim                 # on the twin, fully checked; a clean run records its twin pass
+g1 run g1-salute --sim --mode gantry   # on the twin, fully checked; a clean run records its gantry twin pass
 g1 run g1-salute --mode gantry         # on the robot, hanging (an upper-body routine), after that pass
 ```
 
 Like every skill, a routine plays on the robot only after it passed on the twin in the same mode at
 its current version (`skills/NAME/passes.json`: commit it), and standing only after a gantry run on the
-robot; played from another skill (`play_routine`), it keeps those safeguards.
+robot you approved (g1 start asks after a gantry `/routine` run; `g1 run` records no robot pass); a twin
+pass is per mode (`g1 run NAME --sim` alone is standing). Played from another skill (`play_routine`), it
+keeps those safeguards.
 
 A built-in is different: it comes with the robot and runs on Unitree's controller (g1 start's `/move`).
 A skill without a routine.json is different too: the model decides each step.

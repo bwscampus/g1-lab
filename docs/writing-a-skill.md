@@ -80,7 +80,8 @@ things are ("the chair 1.5 m ahead"). World facts for people go in twin.json `no
 Every skill, ours or imported, runs behind the same safeguards (`g1/skills/safeguards.py`): its
 `safety.md` shown with a y/N before it runs; on the robot, only after a twin pass in the same mode at
 its current version (`skills/<name>/passes.json`, recorded by a passing `--sim` run: commit it), and
-standing only after a gantry run on the robot the person judged right; the first motion of each robot
+standing only after a gantry run on the robot the person approved (g1 start asks after the run; `g1 run`
+records no robot pass); twin passes are per mode; the first motion of each robot
 session waits for a y/N; Esc and Ctrl-C end its commands' process group, then the safe return runs. A
 twin pass is the twin's `success` when the skill has one, else a run the model finished with no fall and
 no limit violation. Any change to the skill's files needs a new pass.

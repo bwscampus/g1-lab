@@ -2,7 +2,7 @@
 
 ```
 g1 run g1-tpose --mode gantry          # a routine skill, on a robot hanging in a gantry; never walks
-g1 run g1-tpose --mode standing        # on a robot standing under its own controller
+g1 run g1-tpose --mode standing        # on a robot standing (after a gantry run approved in g1 start, below)
 g1 start --mode standing               # the session: it listens, you type, it chooses (below); /skill runs a skill
 g1 run g1-tpose --mode standing --view # its camera in a browser while it runs
 ```
@@ -10,7 +10,8 @@ g1 run g1-tpose --mode standing --view # its camera in a browser while it runs
 Run anything new with `--sim` first. For skills (routines included) this is enforced: on the robot a
 skill runs only after it passed on the twin in the same mode at its current version (a passing `--sim`
 run writes `skills/NAME/passes.json`: commit it, so the robot's computer knows), and standing only after a
-gantry run on the robot you judged right; g1 start shows its `safety.md` with a y/N, and the first motion
+gantry run on the robot you approved: g1 start asks after a gantry `/routine` or `/skill` run (`g1 run`
+records no robot pass). Twin passes are per mode: `--sim --mode gantry` for gantry, `--sim` for standing. g1 start shows its `safety.md` with a y/N, and the first motion
 of each robot session waits for a y/N (`g1/skills/safeguards.py`, `skills/README.md`). `--sim` *is* the
 robot path: the same `RobotEnv` code, the same DDS, the same mode, against the twin in its own
 process on the loopback interface:

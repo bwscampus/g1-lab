@@ -120,12 +120,14 @@ cd unitree_sdk2_python && pip install -e .                      # installs cyclo
 
 Check without moving anything: `g1 start --mode standing`, then `/status` (read-only; prints the LowState
 rate, the FSM and a one-line verdict — `docs/running-on-the-robot.md` says what each means). Then the first
-motion. A skill runs on the robot only after it passed on the twin in the same mode (`g1 run g1-tpose
---sim` records the pass in `skills/g1-tpose/passes.json`: commit it), and standing only after a gantry run
-on the robot:
+motion. A skill runs on the robot only after it passed on the twin in the same mode (each passing `--sim`
+run records its mode's pass in `skills/g1-tpose/passes.json`: commit it), and standing only after a gantry
+run on the robot you approved in g1 start (it asks after the run; `g1 run` records no robot pass):
 
 ```
-g1 run g1-tpose --mode gantry        # hanging: takes the arms where they are, raises and lowers them, hands back
+g1 run g1-tpose --sim --mode gantry  # the twin, hanging: the gantry twin pass
+g1 run g1-tpose --sim                # the twin, standing: the standing twin pass
+g1 start --mode gantry               # hanging, then /routine g1-tpose; answer y if it did what it should
 g1 run g1-tpose --mode standing      # then on its feet, under its own controller
 ```
 

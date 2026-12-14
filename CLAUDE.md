@@ -149,7 +149,7 @@ Absolute imports (`from g1.core.config import ...`); tests are a package, pytest
 - **The safeguards are the same for every skill** (`g1/skills/safeguards.py`, ours and imported): g1 start
   shows its safety.md and asks y/N before it runs, typed or model-chosen (no safety.md: refused on the
   robot); on the robot only after a twin pass in that mode at its current version (a digest of its files;
-  `passes.json`, committed) and standing only after a gantry robot run the person judged right; the first
+  `passes.json`, committed) and standing only after a gantry robot run the person approved in g1 start; the first
   motion of each robot session waits for a y/N (`FirstMotion`). A routine a skill plays (`play_routine`)
   keeps its own safeguards on the robot (`cli.routine_refusal` -> `Agent.routine_gate`). A twin pass
   fails closed: no fall, zero violations, joint_check pass, and the twin's `success` (else the model's done;
