@@ -1,19 +1,23 @@
 # Running on the robot
 
 ```
-g1 run tpose --mode standing           # a routine, on a robot standing under its own controller
-g1 run tpose --mode gantry             # a robot hanging in a gantry; never walks
-g1 start --mode standing               # the session: it listens, you type, it chooses (below); /task runs a task
-g1 run tpose --mode standing --view    # its camera in a browser while it runs
+g1 run g1-tpose --mode gantry          # a routine skill, on a robot hanging in a gantry; never walks
+g1 run g1-tpose --mode standing        # on a robot standing under its own controller
+g1 start --mode standing               # the session: it listens, you type, it chooses (below); /skill runs a skill
+g1 run g1-tpose --mode standing --view # its camera in a browser while it runs
 ```
 
-Run anything new with `--sim` first; the stages are not chained automatically. `--sim` *is* the
+Run anything new with `--sim` first. For skills (routines included) this is enforced: on the robot a
+skill runs only after it passed on the twin in the same mode at its current version (a passing `--sim`
+run writes `skills/NAME/passes.json`: commit it, so the robot's computer knows), and standing only after a
+gantry run on the robot you judged right; g1 start shows its `safety.md` with a y/N, and the first motion
+of each robot session waits for a y/N (`g1/skills/safeguards.py`, `skills/README.md`). `--sim` *is* the
 robot path: the same `RobotEnv` code, the same DDS, the same mode, against the twin in its own
 process on the loopback interface:
 
 ```
-g1 run tpose --sim --mode standing
-g1 start --mode standing --sim         # the session, then /task point_at laptop
+g1 run g1-tpose --sim --mode standing
+g1 start --mode standing --sim         # the session, then /skill g1-point-at laptop
 ```
 
 The robot's address comes from `.env`, never a flag: `UNITREE_IFACE` (the laptop's
@@ -25,9 +29,9 @@ To see how far the twin is from your robot, run the same routine on both (in the
 only) and compare the two run directories with g1-training's `g1t trace` (bwscampus/rl-training):
 
 ```
-g1 run tpose --mode gantry
-g1 run tpose --sim --mode gantry
-g1t trace compare routines/tpose/runs/<robot run> routines/tpose/runs/<twin run>
+g1 run g1-tpose --sim --mode gantry
+g1 run g1-tpose --mode gantry
+g1t trace compare skills/g1-tpose/runs/<robot run> skills/g1-tpose/runs/<twin run>
 ```
 
 ## Install
@@ -43,7 +47,7 @@ for control (and for `--sim`); for the camera from a laptop, `unitree_webrtc_con
   L2+B ready
 * `--mode standing` lets the tools and the model walk: on the floor, ~2 m clear in every
   direction, no tether to snag, the spotter's thumb on L2+B. In `--mode gantry` the walking
-  tools are not offered to the model and a task that drives the base is refused up front.
+  tools are not offered to the model and a skill that drives the base is refused up front.
 * the camera from a laptop: close the Unitree app (the robot takes one WebRTC client). Expect
   `(720, 1280, 3)` at ~15 fps. On the robot's Jetson the app can stay open (see below).
 * the spotter's view: add `--view` and open `http://127.0.0.1:8765` (a free port if that one is
@@ -80,12 +84,12 @@ needed there. Run from a laptop over Wi-Fi and watch through a tunnel:
 
 ```
 ssh -L 8765:127.0.0.1:8765 unitree@<the Jetson's Wi-Fi address>
-g1 run tpose --mode gantry --view      # then http://127.0.0.1:8765 on the laptop (in g1 start: /camera on)
+g1 run g1-tpose --mode gantry --view   # then http://127.0.0.1:8765 on the laptop (in g1 start: /camera on)
 ```
 
 ## `--mode` (required, no default)
 
-The mode is who commands the legs, and each task and routine lists the modes it runs in
+The mode is who commands the legs, and each skill (routines included) lists the modes it runs in
 (`"modes"` in its json; another mode is refused before anything connects).
 
 * `gantry`: hanging in a gantry; we never command the legs or the base (no walking, no sit,
@@ -115,9 +119,9 @@ volume set on the robot. The first time, hear it and correct the guesses in
 `tts_speaker_id` (which voice). A robot without the voice service, or a failed call, prints a
 warning and the run goes on.
 
-## A task that hears
+## A skill that hears
 
-A task with `"hears": true` (`point_at_what_you_hear`) listens through the robot's own speech
+A skill with `"hears": true` in its g1.json (`g1-point-at-what-you-hear`) listens through the robot's own speech
 recognition: switch voice interaction on in the Unitree app first (then close the app, so the
 camera is free). At bring-up the run prints `microphone: listening on rt/audio_msg`, and at the end
 how many utterances it heard and dropped. Speak clearly, near the head, one request at a time:
@@ -214,7 +218,7 @@ The robot carries Unitree's own moves; g1 start plays the gestures and dances am
 is asked every time (`GetMimicMotion`, `GetActionList`); the twin has none.
 
 ```
-/skills                        # in g1 start: the built-ins, routines and tasks this mode allows
+/skills                        # in g1 start: the built-ins, routines and skills this mode allows
 /move bow                      # a stored move by id or name; from 200/500/501/801/802 (else via 200), then back
 /fsm                           # the FSMs; /fsm 501 switches now (y/N for 0, 1, 3, 4, 801)
 ```
@@ -311,7 +315,7 @@ A mode never changes the FSM; it **blocks** FSMs. You switch them with `/fsm ID`
 | `/fsm ID` | refused for 500, 501, 801, ...: `/mode standing` first | refused for 0 and 1: `/mode gantry` first |
 | `/mode` | refused while the robot is in an FSM the new mode blocks (`/fsm` first) | the same |
 | a built-in move | refused (it would command the legs) | switches to 200 first when not in 200/500/501/801/802, plays (it ends in 802), then goes back to the FSM it was called from |
-| a routine or task | runs in the FSM it finds (from limp: the run's own bring-up to 200) | runs in the FSM it finds; warns outside 200 (arms verified only in 200) |
+| a routine or skill | runs in the FSM it finds (from limp: the run's own bring-up to 200) | runs in the FSM it finds; warns outside 200 (arms verified only in 200) |
 | quit | the FSM is left as it is | the same |
 
 A Claude-Code-style terminal: an input box at the bottom, output scrolling above it, a status line
@@ -341,39 +345,40 @@ For each thing said or typed the model (`configs/model.json`) makes one choice:
 * `remember`: a fact kept in `knowledge/MEMORY.md` (or one forgotten), with a short line said;
 * `move`: a **built-in**, standing mode only: a stored gesture or dance (ids 5xx/6xx, never a get-up or
   lie-down). The session never walks: asked to, it says it stays where it is;
-* `play_routine`: a **routine** from `routines/`; `run_task`: a **task** from `tasks/`, with the camera;
+* `play_routine`: a **routine** (a skill with a `routine.json`); `run_skill`: a **skill** from `skills/`, with the camera
+  and what the person asked;
 * `see`: asked what it sees (or anything it needs its eyes for), it takes the head camera's newest frame
   (switching the camera on first if it is off) and, with `/lidar on`, the nearest thing in each of 8 directions
   (`lidar_see_range_m`), and answers from them;
 * `look_up`: a web search (OpenRouter only) for facts it does not know or anything recent: it says a short line
   ("Let me check."), searches (`web.max_results` results, at most `look_up_timeout_s`), then answers from the
-  results. Only the chat searches; a task never does;
+  results. Only the chat searches; a skill's model never does;
 * `ignore`: not meant for it.
 
-It only chooses: it never writes a routine or a task. A move, routine or task **the model** chooses is
-confirmed at the keyboard (`y` then Enter; anything else or Esc is no). **You** can call any skill
-directly, without the model and without the question:
+It only chooses: it never writes a routine or a skill. A move **the model** chooses is confirmed at the
+keyboard (`y` then Enter; anything else or Esc is no), and every routine or skill, typed or chosen, first
+shows its `safety.md` and asks the same way. **You** can call any of them directly, without the model:
 
 | command | does |
 |---|---|
 | `do a T-pose` (any plain text) | chat: as if said |
-| `/skills` | the built-ins, routines and tasks this mode allows; typing one it leaves out says why it is refused |
-| `/routine NAME` · `/task NAME [WHAT]` | run one now; WHAT fills the task's slot (`/task point_at water bottle`). The session shows only tasks without `"session": false`: `point_at`, which finds the object, points, and keeps pointing (re-aiming after each short listen) until you say or type "stop" (Esc stops at once) |
+| `/skills` | the built-ins, routines and skills this mode allows (an imported one this G1 cannot run, e.g. one that needs grippers, is listed with why); typing one it leaves out says why it is refused |
+| `/routine NAME` · `/skill NAME [REQUEST]` | run one now; REQUEST fills the skill's slot (`/skill g1-point-at water bottle`) or, without one, is what the person asked. The session shows only skills without `"session": false` in g1.json, e.g. `g1-point-at`, which finds the object, points, and keeps pointing (re-aiming after each short listen) until you say or type "stop" (Esc stops at once) |
 | `/move ID\|NAME` · `/say TEXT` | a built-in move now · the robot says it |
 | `/lesson [NAME [N]]` | teach `lessons/NAME/lesson.md` (from section N): read a part at a time, questions answered in between; type or say next, back, repeat, pause, resume, stop; Esc pauses. Not a skill: the model only talks while it runs, and nothing moves the base (`lessons/README.md`) |
 | `/mode gantry\|standing` | switch mode: it asks you to confirm it is hanging / standing; refused while the robot is in an FSM the new mode blocks. Never changes the FSM |
 | `/fsm` | every FSM with its name and what it is, which the mode blocks, and `>` where the robot is |
 | `/fsm ID` | `SetFsmId(ID)` now, outside the usual order, and print the FSM the robot reaches (y/N first for 0, 1, 3, 4, 801); refused for an FSM the mode blocks |
-| `/mic on\|off` | listen or not. With the live voice: on connects it, off disconnects it (nothing heard or sent to OpenAI, the speaker free, e.g. for music; typed lines answered with `TtsMaker`). With the unitree engine: handle what the robot hears like chat, or ignore it. Off at the start. A task that hears (`point_at`) hears either way, and while it runs a line you type goes to it as if said ("stop") |
-| `/speaker on\|off` | say replies out loud (`TtsMaker`), or only print them here; tasks and routines run from the session follow it (their `say` is printed as `robot (speaker off): ...`). On at the start |
+| `/mic on\|off` | listen or not. With the live voice: on connects it, off disconnects it (nothing heard or sent to OpenAI, the speaker free, e.g. for music; typed lines answered with `TtsMaker`). With the unitree engine: handle what the robot hears like chat, or ignore it. Off at the start. A skill that hears (`g1-point-at`) hears either way, and while it runs a line you type goes to it as if said ("stop") |
+| `/speaker on\|off` | say replies out loud (`TtsMaker`), or only print them here; skills and routines run from the session follow it (their `say` is printed as `robot (speaker off): ...`). On at the start |
 | `/voice [ENGINE\|MODEL\|VOICE]` | which voice, for this session (`configs/model.json` `voice` is the default): an engine (`gpt-live`, `realtime`, `unitree`), a model id (`gpt-live-1.1`, `gpt-realtime-2.1`) or one of the engine's voices (`marin`, `pearl`, ...); a live voice reconnects with it, the conversation carried over. No argument: what is in use and the choices |
-| `/camera on\|off` | the head camera, live at `http://127.0.0.1:8765` (`ssh -L 8765:...` from a laptop); tasks reuse it |
+| `/camera on\|off` | the head camera, live at `http://127.0.0.1:8765` (`ssh -L 8765:...` from a laptop); skills reuse it |
 | `/lidar on\|off` | switches the lidar services on if needed, SLAM mapping and its live 3D view at `:8766`; off (and exit) saves `runs/lidar/<time>/map.pcd` and switches off the services it switched on |
 | `/memory` · `/soul` | what the robot remembers (the newest of `knowledge/MEMORY.md`) · who it is (`knowledge/SOUL.md`) |
 | `/status` · `/stop` · `/help` · `/exit` | the read-only probe (link ok / robot refuses / no link, below); Esc; the list; exit |
 
-A routine or task runs through `g1 run`'s own path in the session's mode (in the FSM it finds), sharing the session's
-microphone and camera, kept as `_unreviewed` (no questions mid-session; label it later). A task's
+A routine or skill runs through `g1 run`'s own path in the session's mode (in the FSM it finds), sharing the session's
+microphone and camera, kept as `_unreviewed` (no questions mid-session; label it later). A skill's
 `done` summary is spoken; a refusal (the wrong mode, the robot not standing, a routine's dry run) is
 said, printed, and the session goes on. Settings and skills typed while one runs wait for it to end;
 `/mode` asks you to stop it first.
@@ -382,7 +387,7 @@ said, printed, and the session goes on. Settings and skills typed while one runs
 
 | | nothing running | a skill running |
 |---|---|---|
-| **Esc** | nothing | stop it to its neutral: a built-in move back to the FSM it started from, a walk to zero velocity, a routine or task through the safe return (below); the session goes on |
+| **Esc** | nothing | stop it to its neutral: a built-in move back to the FSM it started from, a walk to zero velocity, a routine or skill through the safe return (below; a skill's running command ends with its process group first); the session goes on |
 | **Ctrl-C** | clears the line; on an empty line "press Ctrl-C again to exit", a second within 2 s (`console_ctrl_c_window_s`) exits | stops it like Esc (a reflex Ctrl-C never does nothing while the robot moves) |
 | `/exit`, Ctrl-D, `kill` (SIGTERM), a dropped ssh (SIGHUP) | exit | stop it first, then exit |
 | the remote's **L2+B** | damp: the emergency stop, whatever the code is doing | |
@@ -402,17 +407,17 @@ g1 start --mode standing --sim     # or --mode gantry: hanging from the twin's r
 The same session, typed and spoken to the same way, against the twin instead of the robot: one twin
 process for the whole session (`TwinProcess`, its MuJoCo window; closing the window ends the session),
 and every client the session opens (moves and FSM, speaker, microphone, camera, `/status`, the live
-voice, each routine and task) on its loopback interface and private DDS domain. It is the robot's
+voice, each routine and skill) on its loopback interface and private DDS domain. It is the robot's
 code down to the DDS calls, so **if a session works with `--sim` and not on the robot, look at the link
 and the robot's own services** (`/status`), not at our code. `UNITREE_IFACE` is not read.
 
 | | real | stand-in |
 |---|---|---|
-| the models (chat, a task's agent, the live voice and its backend) | the same ones, with the keys in `.env` | |
+| the models (chat, a skill's agent, the live voice and its backend) | the same ones, with the keys in `.env` | |
 | the bring-up, `/fsm`, `/mode` | the session's own | the twin starts in FSM 4 standing, 1 on the rope; 501, 801 and 802 are played as 200 (it stands and walks in each); 801 from a sit is refused (it cannot stand up from a chair) |
 | built-in moves | the session's path: 550<id>, back to the FSM it was called from | `twin wave` (590) and `twin shake` (591), a right-arm gesture for `twin_mimic_s`, then 802; no arm actions |
-| routines and tasks | `cli.run_once`, recorded as `sim` runs (`<ts>_sim_...`), strict monitor | each scored by the twin from its own start (its Begin); `point_at` only for the laptop (another object runs unscored) |
-| the room | the session's tasks' room and objects (the laptop) | |
+| routines and skills | `cli.run_once`, recorded as `sim` runs (`<ts>_sim_...`), strict monitor; a passing run records the skill's twin pass | each scored by the twin from its own start (its Begin); `g1-point-at` only for the laptop (another object runs unscored) |
+| the room | the session's skills' room and objects (their twin.json; the laptop) | |
 | the live voice | GPT-Live / realtime as configured | this computer's speaker plays its voice and its microphone is sent as the robot's mic stream (on loopback only); the robot's echo cancelling is played by sending silence while it talks, so it cannot be talked over (Esc still stops it) |
 | `/say`, TtsMaker | | printed (`twin: says ...`) |
 | `/lidar` | | none: "no lidar here" |
@@ -436,11 +441,11 @@ Who the robot is and what it knows live in `knowledge/` on the machine that runs
 - **`sessions/DATE.md`**: one line per exchange (`[voice]`, `[typed]` or `[command]`, and what it did).
 
 The rules (its tools, never walking unless asked or toward people, declining what is unsafe) stay in
-code (`g1/session.py`, `MECHANICS`) before both files, so neither can remove them. Tasks never see them.
+code (`g1/session.py`, `MECHANICS`) before both files, so neither can remove them. Skills never see them.
 
 ## Ctrl-C
 
-An interrupted run (Ctrl-C, the task's `max_time_s`, any exception) never drops the arms where
+An interrupted run (Ctrl-C, the skill's `max_time_s`, any exception) never drops the arms where
 they are: the runner brings them from the last commanded pose to the stand pose over 3 s, then
 fades the arm_sdk weight to 0 over 2 s, base stopped from the first tick, and only then
 leaves the env. Ctrl-C is ignored during that return and during the hand-over; there is

@@ -1,18 +1,26 @@
 # Writing a routine
 
-A routine is our reference motion: a folder under `routines/` with a `routine.json` (and, for a
-recorded motion, a `motion.npz`), no code. It plays start to finish with no model in the loop:
-`g1 run NAME` plays it, `g1 start` can choose it (or you, with `/routine`), and a task's model can play an upper-body one as
-a single step (`play_routine`).
+A routine is our reference motion: a skill (`skills/g1-NAME/`, `docs/writing-a-skill.md`) with a
+`routine.json` (and, for a recorded motion, a `motion.npz`), no code. Beside it: `SKILL.md` (frontmatter
+`name` and `description`; the body says how to play it), `safety.md` (shown with a y/N before it plays)
+and `g1.json` (`{"robot": "g1", "modes": [...]}`, the same modes as routine.json). It plays start to
+finish with no model in the loop: `g1 run NAME` plays it, `g1 start` can choose it (or you, with
+`/routine`), and a skill's model can play an upper-body one as a single step
+(`g1 tool play_routine --routine NAME`).
 
 ```
-mkdir routines/salute && $EDITOR routines/salute/routine.json
-g1 run salute --sim                    # on the twin, fully checked
-g1 run salute --mode gantry            # on the robot, hanging (an upper-body routine)
+mkdir skills/g1-salute                 # SKILL.md, safety.md, g1.json, routine.json
+g1 skill check g1-salute               # valid? (g1.json modes must match routine.json's)
+g1 run g1-salute --sim                 # on the twin, fully checked; a clean run records its twin pass
+g1 run g1-salute --mode gantry         # on the robot, hanging (an upper-body routine), after that pass
 ```
+
+Like every skill, a routine plays on the robot only after it passed on the twin in the same mode at
+its current version (`skills/NAME/passes.json`: commit it), and standing only after a gantry run on the
+robot; played from another skill (`play_routine`), it keeps those safeguards.
 
 A built-in is different: it comes with the robot and runs on Unitree's controller (g1 start's `/move`).
-A task is different too: the model decides each step (`docs/writing-a-task.md`).
+A skill without a routine.json is different too: the model decides each step.
 
 ## routine.json: a timeline of tracks
 
@@ -65,8 +73,8 @@ Rules the loader checks (`g1/routines.py`, before anything moves):
   the stand pose your first keyframe.
 * Ctrl-C (in `g1 run`; in `g1 start`, Esc or Ctrl-C) runs the safe return: from the last commanded pose to the stand
   pose, the weight to 0, the base stopped.
-* Runs land under `routines/NAME/runs/` (git-ignored) with `summary.json`, `config.json` and
+* Runs land under `skills/NAME/runs/` (git-ignored) with `summary.json`, `config.json` and
   `trace.npz`; g1-training's `g1t trace compare` compares two of them (the twin's and the robot's).
 
-`routines/tpose` and `routines/sixseven` are the examples: keyframes written out from the presets
-they used to be.
+`skills/g1-tpose` and `skills/g1-sixseven` are the examples: keyframes written out from the presets
+they used to be; `skills/g1-arms-up` holds a pose for about 2 minutes.

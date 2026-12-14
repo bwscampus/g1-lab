@@ -37,6 +37,15 @@ An import copies the skill (no submodule) and writes `g1.json` `source`: the URL
 commit, the folder, the date and a digest of its files. Importing from the same repository again
 updates it. An imported skill runs in `gantry` mode only until a person widens `modes` in its g1.json.
 
+## Ours
+
+`g1-point-at` (offered in g1 start), and, not yet tried on the robot (`"session": false`), `g1-point-at-the-laptop`,
+`g1-find-the-mug`, `g1-find-and-point-at-the-laptop`, `g1-sit-in-the-chair` and `g1-point-at-what-you-hear`: no
+scripts; the model works through each one `g1 tool` call at a time (`docs/writing-a-skill.md`), and its
+`twin.json` holds the twin's room, voices and success criteria, which the model never sees. `g1-tpose`,
+`g1-sixseven` and `g1-arms-up` are routines: a skill with a `routine.json`, played start to finish with no model
+(`g1 run NAME`, `/routine NAME`, `g1 tool play_routine --routine NAME`; `docs/writing-a-routine.md`).
+
 ## Safeguards
 
 Every skill, ours or imported, runs behind the same safeguards (`g1/skills/safeguards.py`):
