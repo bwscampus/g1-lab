@@ -62,7 +62,7 @@ def returned(env, n_before):
 
 
 def test_ctrl_c_returns_to_stand_and_hands_back():
-    pol = Interrupting(Chain(RoutineTool(routine="tpose")), at=3.5)              # mid-raise, weight 1
+    pol = Interrupting(Chain(RoutineTool(routine="g1-tpose")), at=3.5)              # mid-raise, weight 1
     env, ok = env_with(pol)
     assert ok is False
     after = returned(env, pol.n_before)
@@ -82,7 +82,7 @@ def test_interrupt_mid_takeover_never_raises_the_weight():
 
 
 def test_sigint_during_the_return_is_ignored(capsys):
-    pol = Interrupting(Chain(RoutineTool(routine="tpose")), at=3.5)
+    pol = Interrupting(Chain(RoutineTool(routine="g1-tpose")), at=3.5)
     env = scripted_sim(Scripted())
     fired = []
     original = env.step
@@ -161,7 +161,7 @@ def test_g1_has_its_commands_and_run_three_flags(capsys):
     out = (main([]), capsys.readouterr().out)
     assert out[0] == 0 and "g1 run NAME --sim" in out[1] and "g1 start --mode" in out[1]
     from g1.cli import COMMANDS
-    assert sorted(COMMANDS) == ["run", "skill", "start", "twin"]
+    assert sorted(COMMANDS) == ["run", "skill", "start", "tool", "twin"]
     with pytest.raises(SystemExit):
         main(["fly"])
     assert "unknown command" in capsys.readouterr().err
@@ -170,7 +170,7 @@ def test_g1_has_its_commands_and_run_three_flags(capsys):
         with pytest.raises(SystemExit):
             main([gone])
     with pytest.raises(SystemExit):
-        main(["run", "tpose", "--help"])
+        main(["run", "g1-tpose", "--help"])
     text = capsys.readouterr().out
     assert all(f in text for f in ("--sim", "--mode", "--view")) and "--viewer" not in text and "--walk" not in text
     assert "--tools" not in text and "--headless" not in text
@@ -191,34 +191,21 @@ def test_every_command_is_in_the_help_and_answers_its_own(capsys):
 
 def test_the_robot_needs_a_mode_and_view_is_the_robots_camera(capsys):
     with pytest.raises(SystemExit, match="needs --mode"):
-        main(["run", "tpose"])                                        # before anything touches the network
+        main(["run", "g1-tpose"])                                     # before anything touches the network
     with pytest.raises(SystemExit):
-        main(["run", "tpose", "--sim", "--view"])
+        main(["run", "g1-tpose", "--sim", "--view"])
     assert "--sim already shows the twin" in capsys.readouterr().err
     with pytest.raises(SystemExit):
         main(["run", "no_such_task", "--sim"])
-    assert "tasks: " in capsys.readouterr().err
+    assert "routines: " in capsys.readouterr().err
 
 
-def test_g1_run_refuses_a_task_with_the_way_to_run_it(tmp_path, capsys):
-    from g1.core import limits
-    from g1.session import task_menu
-    folder = tmp_path / "t"
-    folder.mkdir()
-    (folder / "task.json").write_text(json.dumps({"instruction": "wave", "modes": ["standing"]}))
-    offered = sorted(task_menu())[0]
-    kept_out = next(n for n in sorted(p.name for p in (limits.ROOT / "tasks").iterdir()) if n not in task_menu()
-                    and (limits.ROOT / "tasks" / n / "task.json").is_file())
-    for name, session in ((offered, True), (kept_out, False), (str(folder), False)):
-        for flags in ((), ("--sim",), ("--mode", "standing")):
-            with pytest.raises(SystemExit) as refused:
-                main(["run", name, *flags])                           # before anything touches the network
-            err = capsys.readouterr().err
-            assert refused.value.code == 2 and "is a task" in err
-            if session:
-                assert "g1 start's /task" in err and f"/task {offered}" in err
-            else:
-                assert "/task" not in err and "bench suite on the twin" in err
+def test_g1_run_refuses_a_non_routine_skill_with_the_way_to_run_it(capsys):
+    for flags in ((), ("--sim",), ("--mode", "standing")):
+        with pytest.raises(SystemExit) as refused:
+            main(["run", "g1-point-at", *flags])                      # before anything touches the network
+        err = capsys.readouterr().err
+        assert refused.value.code == 2 and "is a skill" in err and "/skill g1-point-at" in err
 
 
 def test_a_routine_runs_records_and_traces(tmp_path, capsys):
@@ -398,7 +385,9 @@ def test_a_task_that_never_walks_gets_no_base_tools_even_standing(tmp_path, monk
     from g1.tools import menu
     assert not any(t.needs_base for t in menu(False)) and {"look", "point_to", "lower_arm"} <= {t.name for t in menu(False)}
     from g1.core import limits
-    assert load_task(limits.ROOT / "tasks" / "point_at")["walks"] is False
+    from g1.skills.runner import skill_spec
+    from g1.skills.skill import load_skill
+    assert skill_spec(load_skill(limits.ROOT / "skills" / "g1-point-at"))["walks"] is False
 
 
 def test_a_task_that_locks_the_waist_offers_no_waist_tools_and_its_run_locks_it(tmp_path, monkeypatch):
@@ -410,7 +399,9 @@ def test_a_task_that_locks_the_waist_offers_no_waist_tools_and_its_run_locks_it(
     locked = {t.name for t in menu(turns_waist=False)}
     assert not {"look", "point_to", "arm_path"} & locked and {"point", "lower_arm", "locate_point"} <= locked
     from g1.core import limits
-    task = load_task(limits.ROOT / "tasks" / "point_at")             # the waist turns but never tilts
+    from g1.skills.runner import skill_spec
+    from g1.skills.skill import load_skill
+    task = skill_spec(load_skill(limits.ROOT / "skills" / "g1-point-at"))  # the waist turns but never tilts
     assert task["turns_waist"] is True and task["tilts_waist"] is False
     assert run_settings(task).waist_locked is False and run_settings(task).waist_tilt_locked is True
     assert run_settings(load_task(task_dir(tmp_path, "free", instruction="x"))).waist_locked is False

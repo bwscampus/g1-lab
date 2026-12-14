@@ -38,15 +38,15 @@ def play(segments):
 # -- the shipped routines ---------------------------------------------------------------------
 
 def test_the_shipped_routines_load_and_tpose_is_the_old_preset():
-    assert {"tpose", "sixseven"} <= set(routine_names())
-    segs = compile_segments(load_routine("tpose"))
+    assert {"g1-tpose", "g1-sixseven", "g1-arms-up"} <= set(routine_names())
+    segs = compile_segments(load_routine("g1-tpose"))
     assert [s.duration for s in segs] == [3.0, 5.0, 3.0] and [s.label for s in segs] == ["arms up", "holding T-pose", "arms down"]
     l_roll, r_roll = joint_index("left_shoulder_roll"), joint_index("right_shoulder_roll")
     assert segs[0].goal[l_roll] == pytest.approx(1.57) and segs[0].goal[r_roll] == pytest.approx(-1.57)
     assert segs[1].goal == segs[0].goal and segs[2].goal == pytest.approx(STAND)        # held, then the stand pose
     assert all(s.ease == "smooth" and s.base is None and s.command is None for s in segs)
-    assert load_routine("tpose").upper_body_only and "T" in load_routine("tpose").notes
-    six = compile_segments(load_routine("sixseven"))
+    assert load_routine("g1-tpose").upper_body_only and "T" in load_routine("g1-tpose").notes
+    six = compile_segments(load_routine("g1-sixseven"))
     assert len(six) == 11 and sum(s.duration for s in six) == pytest.approx(11.8)
 
 
@@ -81,7 +81,7 @@ def test_too_many_keyframes_or_too_long_is_refused(tmp_path, monkeypatch):
 
 
 def test_unknown_routines_name_the_known_ones(tmp_path):
-    with pytest.raises(RoutineError, match="routines: .*tpose"):
+    with pytest.raises(RoutineError, match="routines: .*g1-tpose"):
         load_routine("no_such_routine")
 
 
@@ -144,10 +144,10 @@ def test_the_dry_run_refuses_a_routine_before_anything_moves(tmp_path):
 
 def test_play_routine_offers_upper_body_routines_only(tmp_path, monkeypatch):
     schema = TOOLS["play_routine"].schema()["properties"]["routine"]
-    assert set(schema["enum"]) >= {"tpose", "sixseven"}
+    assert set(schema["enum"]) >= {"g1-tpose", "g1-sixseven"}
     with pytest.raises(ValueError, match="not a routine a task may play"):
         TOOLS["play_routine"](routine="no_such_routine")
-    assert "tpose" in TOOLS["play_routine"].describe()
+    assert "g1-tpose" in TOOLS["play_routine"].describe()
 
 
 def test_a_routine_runs_from_g1_run_and_records_under_routines(tmp_path):
@@ -164,11 +164,11 @@ def test_a_routine_runs_from_g1_run_and_records_under_routines(tmp_path):
 def test_g1_run_falls_back_to_routines_and_names_both(capsys):
     from g1.cli import main
     with pytest.raises(SystemExit, match="needs --mode"):
-        main(["run", "tpose"])                                           # a routine, found by name
+        main(["run", "g1-tpose"])                                        # a routine skill, found by name
     with pytest.raises(SystemExit):
         main(["run", "no_such_thing", "--sim"])
     err = capsys.readouterr().err
-    assert "routines: " in err and "tpose" in err and "tasks: " in err
+    assert "routines: " in err and "g1-tpose" in err
 
 
 def test_a_routine_declares_its_modes_and_one_that_drives_the_base_is_standing_only(tmp_path):
@@ -188,11 +188,10 @@ def test_a_routine_declares_its_modes_and_one_that_drives_the_base_is_standing_o
 
 
 def test_every_shipped_task_and_routine_says_its_modes():
-    from g1.agent.task import load_task
     from g1.routines import routine_names
+    from g1.skills.skill import load_skill, skill_names
     for name in routine_names():
         assert load_routine(name).modes
-    for d in (limits.ROOT / "tasks").iterdir():
-        if (d / "task.json").is_file():
-            assert load_task(d)["modes"], d
-    assert load_task(limits.ROOT / "tasks" / "find_the_mug")["modes"] == ["standing"]      # it walks
+    for name in skill_names():
+        assert load_skill(limits.ROOT / "skills" / name).modes, name
+    assert load_skill(limits.ROOT / "skills" / "g1-find-the-mug").modes == ("standing",)   # it walks

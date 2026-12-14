@@ -92,6 +92,7 @@ class Agent(Runnable):
         self.can_walk = can_walk
         self.has_loco = has_loco
         self.turns_waist = turns_waist            # False: the task locks the waist (no look, point_to, arm_path)
+        self.routine_gate: Optional[Callable[[str], Optional[str]]] = None   # the robot: why a routine skill may not play yet
         self.safety_notes = list(safety_notes)
         self.verdict = verdict
         self.name = name
@@ -607,6 +608,9 @@ class Agent(Runnable):
             self._finish(t, verdict)
             self._decision_used(d.name)
             return self._spent(t, obs)
+        routine = getattr(tool, "routine", None) if tool.name == "play_routine" else None
+        if routine and self.routine_gate is not None and (why := self.routine_gate(routine)) is not None:
+            return self._reject(t, obs, d.name, f"tool_rejected: {why}", raw=d.raw, arguments=d.arguments)
         if tool.needs_base and not self.can_walk:
             return self._reject(t, obs, d.name, "tool_rejected: the base cannot be driven in this run",
                                 raw=d.raw, arguments=d.arguments)

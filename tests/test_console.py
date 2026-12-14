@@ -6,7 +6,7 @@ import time
 import pytest
 
 from g1.console import COMMANDS, Console, ParseError, completions, help_lines, parse
-from g1.session import Command, RoutineInfo, Session, TaskInfo
+from g1.session import Command, RoutineInfo, Session, SkillInfo
 
 
 # -- parsing -------------------------------------------------------------------------------------
@@ -15,8 +15,8 @@ from g1.session import Command, RoutineInfo, Session, TaskInfo
     ("do a T-pose", "chat", [], "do a T-pose"),
     ("/speaker off", "speaker", ["off"], ""), ("/speaker ON", "speaker", ["on"], ""),
     ("/routine tpose", "routine", ["tpose"], ""),
-    ("/task find_the_mug", "task", ["find_the_mug"], ""),
-    ("/task point_at the teacher's water bottle", "task", ["point_at"], "the teacher's water bottle"),
+    ("/skill g1-find-the-mug", "skill", ["g1-find-the-mug"], ""),
+    ("/skill g1-point-at the teacher's water bottle", "skill", ["g1-point-at"], "the teacher's water bottle"),
     ("/move greet with both hands", "move", ["greet with both hands"], ""),
     ("/move 516", "move", ["516"], ""),
     ("/say hello everyone", "say", [], "hello everyone"),
@@ -58,7 +58,7 @@ def console(busy=False, **kw):  # kw: Session settings (mode=...)
     s = Session(None, None, None, None, {516: {"name": "bow", "duration": 4.9}},
                 routines={"tpose": RoutineInfo("arms out in a T"), "walkabout": RoutineInfo("a step", uses_base=True,
                                                                                          modes=("standing",))},
-                tasks={"find_it": TaskInfo("find it")}, runner=lambda *a: {"ok": True}, **kw)
+                skills={"find_it": SkillInfo("find it")}, runner=lambda *a: {"ok": True}, **kw)
     s.fsm = 200                                                     # main operation: both modes allow it
     if busy:
         s.busy.set()
@@ -139,7 +139,7 @@ def test_completion_offers_commands_then_names():
     assert ("/routine", COMMANDS["routine"][1]) in completions(c, "/ro")
     assert completions(c, "/routine t") == [("tpose", "arms out in a T")]
     assert [n for n, _ in completions(c, "/routine ")] == ["tpose", "walkabout"]
-    assert completions(c, "/task ") == [("find_it", "find it")]
+    assert completions(c, "/skill ") == [("find_it", "find it")]
     assert completions(c, "/move b") == [("bow", "built-in 516")]
     assert [n for n, _ in completions(c, "/mode ")] == ["standing", "gantry"]
     assert completions(c, "hello") == []
@@ -214,19 +214,18 @@ def test_sim_starts_the_session_on_the_twin_without_the_robots_interface(monkeyp
 def test_the_session_twin_has_every_session_tasks_room(tmp_path, monkeypatch, capsys):
     import json
 
-    import g1.agent.task as task_module
     from g1.console import session_scene
-    for name, spec in [("a", {"objects": ["laptop@1.75,-1.5,0.77"], "start": [1.2, -0.95, 0]}),
-                       ("b", {"objects": ["laptop@0,0,0.77", "mug@1,1,0.8"], "start": [0, 0, 0]}),
-                       ("c", {})]:
-        d = tmp_path / "tasks" / name
-        d.mkdir(parents=True)
-        (d / "task.json").write_text(json.dumps({"instruction": "x", "modes": ["standing"],
-                                                 **({"scene": "room"} if spec else {}), **spec}))
-    monkeypatch.setattr(task_module, "ROOT", tmp_path)
-    scene = session_scene(["a", "b", "c"])
+    from g1.skills import skill as skill_module
+    from tests.skills.conftest import write_skill
+    for name, spec in [("g1-a", {"objects": ["laptop@1.75,-1.5,0.77"], "start": [1.2, -0.95, 0]}),
+                       ("g1-b", {"objects": ["laptop@0,0,0.77", "mug@1,1,0.8"], "start": [0, 0, 0]}),
+                       ("g1-c", {})]:
+        files = {"twin.json": json.dumps({"scene": "room", **spec})} if spec else {}
+        write_skill(tmp_path / "skills", name, files=files)
+    monkeypatch.setattr(skill_module, "DIR", tmp_path / "skills")
+    scene = session_scene(["g1-a", "g1-b", "g1-c"])
     assert scene == {"scene": "room", "objects": ["laptop@1.75,-1.5,0.77", "mug@1,1,0.8"], "start": [1.2, -0.95, 0]}
     out = capsys.readouterr().out
-    assert "puts the laptop elsewhere than a" in out and "starts elsewhere than a" in out
-    assert session_scene(["c"]) == {"scene": "none", "objects": [], "start": None}
+    assert "puts the laptop elsewhere than g1-a" in out and "starts elsewhere than g1-a" in out
+    assert session_scene(["g1-c"]) == {"scene": "none", "objects": [], "start": None}
     assert session_scene([]) == {"scene": "none", "objects": [], "start": None}

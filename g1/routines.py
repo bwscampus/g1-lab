@@ -2,7 +2,7 @@
 
 A routine is a timeline of **tracks**, one per level of control the SDK offers:
 
-    routines/<name>/routine.json
+    skills/<name>/routine.json        (a routine skill: SKILL.md, README.md, safety.md, g1.json beside it)
     {"tracks": {
        "upper_body": {"keyframes": [{"t": 3.0, "joints": {"left_shoulder_roll": 1.57, ...}, "label": "arms up"}, ...]}
                      or {"samples": "motion.npz"},
@@ -44,7 +44,7 @@ from g1.core.config import BASE_VEL_MAX, JOINT_HI, JOINT_LO, JOINT_NAMES, UPPER_
 from g1.core.poses import STAND
 from g1.agent.task import MODES_SCHEMA
 
-DIR = limits.ROOT / "routines"
+DIR = limits.ROOT / "skills"         # a routine is a skill with a routine.json
 GESTURES = ("WaveHand", "ShakeHand")       # the onboard calls a routine may make (config.LOCO_METHODS minus Sit)
 TIME_EPS = 1e-6
 
@@ -277,7 +277,7 @@ def compile_segments(r: Routine) -> list[Segment]:
 
 
 def run_spec(name_or_dir: str | Path, root: Optional[Path] = None) -> dict[str, Any]:
-    """What ``cli.run_once`` needs to play a routine and record it under ``routines/<name>/runs/``:
+    """What ``cli.run_once`` needs to play a routine and record it under ``skills/<name>/runs/``:
     a task-shaped dict with the task defaults and ``routine`` set (no instruction, no model)."""
     from g1.agent.task import SCHEMA as TASK_SCHEMA
     r = load_routine(name_or_dir, root)

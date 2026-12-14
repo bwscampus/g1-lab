@@ -1,0 +1,10 @@
+{
+  "robot": "g1",
+  "objective": "find a free-standing chair, walk to it and sit down in it",
+  "modes": [
+    "standing"
+  ],
+  "max_decisions": 20,
+  "max_time_s": 600,
+  "session": false
+}

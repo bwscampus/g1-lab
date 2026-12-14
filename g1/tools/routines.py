@@ -45,7 +45,7 @@ class RoutineTool(Tool):
     name = "routine"
     order = 90
     visible = False
-    params = {"routine": {"type": "string", "description": "a folder under routines/"}}
+    params = {"routine": {"type": "string", "description": "a routine skill under skills/"}}
 
     def __init__(self, **args) -> None:
         super().__init__(**args)
@@ -80,7 +80,7 @@ class PlayRoutine(RoutineTool):
 
 
 def routine_program(name: str):
-    """A routine (a name under routines/, or its folder) played on its own: dry-run from the commanded
+    """A routine (a routine skill under skills/, or its folder) played on its own: dry-run from the commanded
     start pose, then the takeover, the routine, a raised arm lowered, the handback (``tools.Chain``)."""
     from g1.tools import Chain
 

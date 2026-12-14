@@ -98,7 +98,7 @@ def test_strict_stops_early_and_report_only_does_not(capsys):
 
 def test_tpose_passes_in_sim():
     env = sim_env()
-    r = Chain(RoutineTool(routine="tpose"))
+    r = Chain(RoutineTool(routine="g1-tpose"))
     assert run(r, env) is True
     assert env.violations == [] and env.ticks == round(r.duration / 0.02)
     assert env.q_max[16] == pytest.approx(1.57, abs=0.15)        # measured tracks the command, sagging at kp 60

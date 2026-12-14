@@ -1,0 +1,10 @@
+{
+  "robot": "g1",
+  "objective": "find the laptop in the room, walk until you are close enough to see it clearly, then point at it with your right arm",
+  "modes": [
+    "standing"
+  ],
+  "max_decisions": 40,
+  "max_time_s": 900,
+  "session": false
+}

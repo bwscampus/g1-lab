@@ -8,7 +8,8 @@ import pytest
 
 from g1.agent.agent import Agent
 from g1.agent.decider import build_context
-from g1.agent.task import find, load_task
+from g1.skills.runner import skill_spec
+from g1.skills.skill import find, load_skill, skill_names
 from g1.cli import run
 from g1.core import limits
 from g1.envs import scene
@@ -35,8 +36,7 @@ PLACEMENT = (r"\d+(?:\.\d+)?\s*(?:m|cm|metres?|meters?)\s+(?:straight\s+)?(?:ahe
 
 
 def instruction_tasks():
-    return [d.name for d in sorted((ROOT / "tasks").iterdir())
-            if (d / "task.json").is_file() and load_task(d)["instruction"]]
+    return [n for n in skill_names() if not (ROOT / "skills" / n / "routine.json").is_file()]
 
 
 def leaks(text: str, numbers=()) -> list[str]:
@@ -66,26 +66,28 @@ def test_the_placement_check_tells_where_from_how():
 
 @pytest.mark.parametrize("name", instruction_tasks())
 def test_the_task_says_a_goal_and_rules_never_where_things_are(name):
-    task = load_task(find(name))
-    for text in [task["instruction"], *task["safety_notes"]]:
+    sk = load_skill(find(name))
+    task = skill_spec(sk)
+    for text in [task["instruction"], sk.safety or ""]:
         assert not placements(text), (name, text)
 
 
 @pytest.mark.parametrize("name", instruction_tasks())
 def test_the_prompt_tells_no_world_facts(name):
-    task = load_task(find(name))
+    sk = load_skill(find(name))
+    task = skill_spec(sk)
     ctx = build_context(menu(True, True), can_walk=True, max_decisions=task["max_decisions"],
-                        safety_notes=task["safety_notes"])
+                        safety_notes=[sk.safety or ""])
     assert not leaks(ctx.instructions + task["instruction"], ROOM_NUMBERS), name
 
 
-@pytest.mark.parametrize("name", [n for n in instruction_tasks() if load_task(find(n))["success"]])
+@pytest.mark.parametrize("name", [n for n in instruction_tasks() if skill_spec(load_skill(find(n)))["success"]])
 def test_the_success_criteria_never_reach_the_model(name, tmp_path, monkeypatch):
     # the twin scores them from its truth; the prompt holds the instruction and rules only
-    from g1.agent import agent as agent_module
-    task = load_task(find(name))
-    monkeypatch.setattr(agent_module.VLMDecider, "from_env", classmethod(lambda cls, *a, **k: Sequence([])))
-    agent = agent_module.build_agent(task, env_name="sim", can_walk=True, has_loco=True, runs=tmp_path)
+    from g1.skills import runner as runner_module
+    task = skill_spec(load_skill(find(name)))
+    agent = runner_module.build_skill_agent(task, env_name="sim", can_walk=True, has_loco=True,
+                                            runs=tmp_path, decider=Sequence([]))
     agent.recorder.close("interrupted")       # its writer thread would keep pytest alive
     text = agent.context.instructions + json.dumps(agent.context.record())
     for key, value in task["success"].items():
@@ -95,7 +97,7 @@ def test_the_success_criteria_never_reach_the_model(name, tmp_path, monkeypatch)
 
 @pytest.mark.skipif(bool(scene.missing()), reason="room assets not fetched (g1 twin fetch)")
 def test_the_observations_carry_only_what_the_robot_measures():
-    task = load_task(find("point_at_the_laptop"))          # the twin starts beside the table, a laptop in the room
+    task = skill_spec(load_skill(find("g1-point-at-the-laptop")))  # the twin starts beside the table, a laptop in the room
     env = sim_env(scene=task["scene"], sim_objects=[scene.parse_object(o) for o in task["objects"]],
                   sim_start=task["start"], camera="on")
     dec = Sequence([("look", {"yaw_deg": -30.0}), ("locate_point", {"x_px": 10, "y_px": 10}),

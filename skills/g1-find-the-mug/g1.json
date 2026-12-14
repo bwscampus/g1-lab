@@ -1,0 +1,10 @@
+{
+  "robot": "g1",
+  "objective": "find the mug and stop in front of it",
+  "modes": [
+    "standing"
+  ],
+  "max_decisions": 30,
+  "max_time_s": 600,
+  "session": false
+}

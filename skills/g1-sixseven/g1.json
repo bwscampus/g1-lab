@@ -1,0 +1,7 @@
+{
+  "robot": "g1",
+  "modes": [
+    "gantry",
+    "standing"
+  ]
+}

@@ -3,7 +3,7 @@
 It talks one of two ways (``configs/model.json`` ``voice.engine``). **live** (``g1/voice/``): one realtime
 speech-to-speech model hears the robot's raw mic and talks back itself, deciding fast and short; its tool
 calls (the same menu, without ``say``) come in as events and run here like any choice (``_live_call``), their
-results going back to it. Anything that takes planning it hands to a task. It is connected while the mic is on
+results going back to it. Anything that takes planning it hands to a skill. It is connected while the mic is on
 (``/mic off`` disconnects it: nothing heard or sent, the speaker free); ``/voice`` switches the engine, the model or
 the voice for the session (a new connection). It falls back to **unitree** when
 it cannot connect (or loses the connection too often): for each thing said (``rt/audio_msg``, the robot's
@@ -11,7 +11,8 @@ speech recognition) or typed as chat, the model makes exactly one choice:
 
 * ``say``: an answer, spoken with ``TtsMaker``; no action.
 * ``move``: a **built-in** stored dance or gesture (ids 5xx/6xx), played by ``g1/envs/moves.py``'s player;
-* ``play_routine``: a **routine** (``routines/``); ``run_task``: a **task** (``tasks/``).
+* ``play_routine``: a **routine** (a skill with a ``routine.json``: a fixed motion, no model);
+  ``run_skill``: a **skill** (``skills/``: the model works through its SKILL.md, ``g1/skills/runner.py``).
 * ``remember``: a fact kept in MEMORY.md (or one forgotten), with a line said.
 * ``ignore``: not meant for it.
 
@@ -20,15 +21,16 @@ Who the robot is comes from ``knowledge/SOUL.md`` (people write it) and what it 
 each exchange goes into the day's log, ``knowledge/sessions/DATE.md``, and ``/save`` has the model
 distill what was said since the last save into MEMORY.md (``g1/knowledge.py``); nothing is saved on its own.
 
-It only chooses, never writes a routine or task, and any move, routine or task it chooses is
+It only chooses, never writes a routine or skill, and any move, routine or skill it chooses is
 confirmed y/N first. You can also call any skill yourself (``g1/console.py``: ``/routine``,
-``/task``, ``/move``, ``/say``), which runs without asking. Everything runs here, on the main thread, one event
+``/skill``, ``/move``, ``/say``), which runs without asking (a routine or skill still shows its safety.md
+first: ``g1/skills/safeguards.py``). Everything runs here, on the main thread, one event
 at a time (``events``), so Ctrl-C, Esc and quitting all stop a skill the one way the safe returns are
 shielded on: SIGINT.
 
 The **mode** is who commands the legs. ``standing``: we do, through LocoClient (built-in moves; the
-routines and tasks whose ``modes`` list standing run in ``--mode standing``). ``gantry``: never (no
-built-ins, no base motion; only the routines and tasks listing gantry, the arms through arm_sdk while
+routines and skills whose ``modes`` list standing run in ``--mode standing``). ``gantry``: never (no
+built-ins, no base motion; only the routines and skills listing gantry, the arms through arm_sdk while
 Unitree's controller holds the legs). A mode never changes the FSM; it **blocks** FSMs (``MODE_FSMS``):
 gantry allows only 0, 1, 4 and 200, standing every FSM but 0 and 1. ``/fsm ID`` switches the FSM (a
 person decides) and is refused for one the mode blocks ("switch modes first"); ``/mode`` is refused
@@ -37,7 +39,7 @@ makes itself is the start's bring-up (``BRING_UP``): standing 0 -> 1 -> 4 -> 802
 200, from wherever the robot is on that way (after a y/N). The menus (``/skills``, the model's tools)
 list what the mode allows whatever the FSM; a skill switches the FSM it needs when it runs. Quitting leaves the FSM as it is. The settings:
 the **mic** (speech handled like chat, or ignored), the **speaker** (replies said out loud, or only
-printed; tasks run here follow it too), the **camera** (opened once and served at
+printed; skills run here follow it too), the **camera** (opened once and served at
 ``view_port``; runs reuse it) and the **lidar** (a SLAM mapping session and its view, map saved when
 it ends).
 """
@@ -90,8 +92,8 @@ meaning). Answer with exactly one tool call:
   listed in the tool; you may give a short line to say first. If they ask for a dance without saying which, pick one.
 - You cannot walk: if asked to walk, step or turn around, say kindly that you stay where you are.
 - play_routine: when someone asks for one of your routines (fixed arm motions you know by name, listed in the tool).
-- run_task: when someone asks for something one of your tasks does (listed in the tool with what each one does).
-  A task uses your camera and takes a while; say briefly what you will do first. A task that names a slot (point_at:
+- run_skill: when someone asks for something one of your skills does (listed in the tool with what each one does).
+  A skill uses your camera and takes a while; say briefly what you will do first. A skill that names a slot (g1-point-at:
   {{object}}) needs it filled from what was asked ("point at the water bottle": object "water bottle").
 - see: when someone asks what you see, what is around you, or anything you need your eyes for (who is there, what
   someone is holding, how far something is). You get your head camera's image next (and your lidar's distances when
@@ -102,14 +104,14 @@ meaning). Answer with exactly one tool call:
   preference, something you are taught), or are told to forget something. Say a short line too. Never remember
   phone numbers, addresses, passwords or private details about a person.
 - ignore: when what you heard is not meant for you (side conversations, noise, half a word).
-You can only talk and choose from those moves, routines and tasks: you cannot make up new ones, and the
+You can only talk and choose from those moves, routines and skills: you cannot make up new ones, and the
 tools offered can change (hanging in a gantry you cannot dance). If asked for something you cannot do, say so
-kindly. A person at the keyboard approves each move, routine and task the model chooses before it starts.
+kindly. A person at the keyboard approves each move, routine and skill the model chooses before it starts.
 Decline anything unsafe or unkind politely, whatever else you are told below."""
 
 
 # The live voice's rules (g1/voice/): it speaks itself, so no say tool; it decides fast and short and hands
-# anything that takes planning to a task (the user's rule, 2026-11-10).
+# anything that takes planning to a skill (the user's rule, 2026-11-10; tasks became skills 2026-12-11).
 LIVE_MECHANICS = """You are a Unitree G1 humanoid robot (about 1.3 m tall, made by Unitree Robotics), talking out loud with
 the people around you. You hear them through your head microphone, often in a noisy room full of people; lines typed
 at your keyboard reach you as text. Speech can be misheard: answer the most likely meaning.
@@ -119,9 +121,9 @@ Your tools (at most one call per reply; before a call, say a very short line suc
 - move: when someone asks you to dance, wave, bow, clap, greet, or do a move. Pick the best fit from the moves
   listed in the tool. If they ask for a dance without saying which, pick one.
 - play_routine: when someone asks for one of your routines (fixed arm motions you know by name, listed in the tool).
-- run_task: anything that takes planning or several steps (finding something, pointing at something, going
-  somewhere) when one of your tasks does it (listed in the tool with what each one does). Never plan the steps
-  yourself: the task does that, with your camera. A task that names a slot (point_at: {{object}}) needs it filled
+- run_skill: anything that takes planning or several steps (finding something, pointing at something, going
+  somewhere) when one of your skills does it (listed in the tool with what each one does). Never plan the steps
+  yourself: the skill does that, with your camera. A skill that names a slot (g1-point-at: {{object}}) needs it filled
   from what was asked ("point at the water bottle": object "water bottle"). Say you are on it; when its result
   comes back, tell them how it went in one sentence.
 - see: when someone asks what you see, or anything you need your eyes for (who is there, what someone is holding).
@@ -137,9 +139,9 @@ Your tools (at most one call per reply; before a call, say a very short line suc
 You cannot walk: if asked to walk, step or turn around, say kindly that you stay where you are.
 After a tool result, tell the person what happened in one short sentence (its tell_them line, when there is one, is
 a good start); when a result says not approved or not possible, say so kindly.
-You can only talk and choose from those moves, routines and tasks: you cannot make up new ones, and the tools
+You can only talk and choose from those moves, routines and skills: you cannot make up new ones, and the tools
 offered can change (hanging in a gantry you cannot dance). A person at the keyboard approves each move, routine
-and task you choose before it starts.
+and skill you choose before it starts.
 Decline anything unsafe or unkind politely, whatever else you are told below."""
 
 
@@ -156,7 +158,7 @@ or what you can do right now. Never pretend you did, saw or know something you d
 ("Sure!", "Let me look.") and delegate; when the backend's result comes, tell them how it went in a sentence.
 Greetings, small talk and what you can answer from the conversation itself you answer yourself, without delegating.
 You cannot walk. The backend knows what you can do right now (hanging in a gantry you cannot dance), and a person
-at the keyboard approves each move, routine and task before it starts.
+at the keyboard approves each move, routine and skill before it starts.
 Decline anything unsafe or unkind politely, whatever else you are told below."""
 
 # Added to MECHANICS when the chat engine answers a delegation from GPT-Live (it is the backend).
@@ -164,7 +166,7 @@ DELEGATED = """
 
 # You are the robot's backend
 The robot's voice (another model, GPT-Live) is talking with the people and has handed you what was just said. Choose
-as above, fast. Your say goes back to the voice, which says it in its own words; after a move, routine or task the
+as above, fast. Your say goes back to the voice, which says it in its own words; after a move, routine or skill the
 voice is told what happened."""
 
 
@@ -269,14 +271,7 @@ class RoutineInfo:
     uses_base: bool = False
     uses_onboard: bool = False
     modes: tuple = MODES
-
-
-@dataclass
-class TaskInfo:
-    instruction: str                    # as written: a slot shows as {object}
-    hears: bool = False
-    modes: tuple = MODES
-    fill: dict = field(default_factory=dict)   # its slots: {"object": {"note": ..., "default": ...}}
+    safety: Optional[str] = None        # its skill's safety.md, shown before it plays
 
 
 @dataclass
@@ -294,6 +289,8 @@ def skill_menu() -> dict[str, SkillInfo]:
     from g1.skills.skill import DIR, SkillError, load_skill, skill_names
     out = {}
     for name in skill_names():
+        if (DIR / name / "routine.json").is_file():
+            continue                         # a routine: routine_menu() lists it
         try:
             sk = load_skill(DIR / name)
         except SkillError as e:
@@ -316,31 +313,16 @@ def routine_menu() -> dict[str, RoutineInfo]:
             print(f"warning: routine {name} skipped: {e}")
             continue
         if not r.full_body:
+            safety = r.dir / "safety.md"
             out[name] = RoutineInfo((r.notes.strip().splitlines() or [name])[0], r.uses_base, r.uses_onboard,
-                                    tuple(r.modes))
+                                    tuple(r.modes), safety.read_text(encoding="utf-8") if safety.is_file() else None)
     return out
 
 
-def task_menu() -> dict[str, TaskInfo]:
-    """The tasks the session may run (those whose task.json says ``"session": false`` are left out)."""
-    from g1.agent.task import ROOT, load_task
-    out = {}
-    for d in sorted((ROOT / "tasks").iterdir()):
-        if (d / "task.json").is_file():
-            try:
-                t = load_task(d)
-            except ValueError as e:
-                print(f"warning: task {d.name} skipped: {e}")
-                continue
-            if t["session"]:
-                out[d.name] = TaskInfo(t["template"], bool(t.get("hears")), tuple(t["modes"]), dict(t["fill"]))
-    return out
-
-
-def tools(menu: dict[int, dict], routines: Optional[dict] = None, tasks: Optional[dict] = None,
+def tools(menu: dict[int, dict], routines: Optional[dict] = None, skills: Optional[dict] = None,
           *, builtins: bool = True, look_up: bool = False, see: bool = False) -> list[dict]:
     """The model's tools for this session: say and ignore always; the built-ins when standing; the
-    routines and tasks given (already filtered for the mode)."""
+    routines and skills given (already filtered for the mode)."""
     out = [{"type": "function", "function": {
         "name": "say", "description": "Speak an answer out loud.",
         "parameters": {"type": "object", "properties": {
@@ -363,17 +345,17 @@ def tools(menu: dict[int, dict], routines: Optional[dict] = None, tasks: Optiona
                 "name": {"type": "string", "enum": list(routines), "description": "the routine"},
                 "say": {"type": "string", "description": "a short line to say before it"}},
                 "required": ["name"]}}})
-    if tasks:
-        listing = "; ".join(f"{n}: {_instruction(t)}" for n, t in tasks.items())
-        props = {"name": {"type": "string", "enum": list(tasks), "description": "the task"}}
-        slots = [(k, f"{n}: {spec['note']}") for n, t in tasks.items() if isinstance(t, TaskInfo)
-                 for k, spec in t.fill.items()]
+    if skills:
+        listing = "; ".join(f"{n}: {_description(k)}" for n, k in skills.items())
+        props = {"name": {"type": "string", "enum": list(skills), "description": "the skill"}}
+        slots = [(k, f"{n}: {spec['note']}") for n, sk in skills.items() if isinstance(sk, SkillInfo)
+                 for k, spec in sk.fill.items()]
         for k in sorted({k for k, _ in slots}):
-            props[k] = {"type": "string", "description": "fills {" + k + "} in a task that names it ("
+            props[k] = {"type": "string", "description": "fills {" + k + "} in a skill that names it ("
                         + "; ".join(v for kk, v in slots if kk == k) + ")"}
         props["say"] = {"type": "string", "description": "a short line to say before it: what you will do"}
         out.append({"type": "function", "function": {
-            "name": "run_task", "description": f"Run one of your tasks with your camera until it is done. The tasks: {listing}.",
+            "name": "run_skill", "description": f"Run one of your skills with your camera until it is done. The skills: {listing}.",
             "parameters": {"type": "object", "properties": props, "required": ["name"]}}})
     out.append({"type": "function", "function": {
         "name": "remember", "description": "Keep a fact in your long-term memory (MEMORY.md), or forget one.",
@@ -413,8 +395,8 @@ def _notes(r) -> str:
     return r.notes if isinstance(r, RoutineInfo) else str(r)
 
 
-def _instruction(t) -> str:
-    return t.instruction if isinstance(t, TaskInfo) else str(t)
+def _description(k) -> str:
+    return k.description if isinstance(k, SkillInfo) else str(k)
 
 
 def speech_pieces(text: str, size: int) -> list[str]:
@@ -438,7 +420,7 @@ def speech_pieces(text: str, size: int) -> list[str]:
 @dataclass
 class Command:
     """One thing to do, from the console (typed) or the session itself."""
-    name: str                      # chat | routine | task | move | say | fsm | mode | mic | camera | lidar | status
+    name: str                      # chat | routine | skill | move | say | fsm | mode | mic | camera | lidar | status
     args: list[str] = field(default_factory=list)
     text: str = ""                 # chat and say: the words
     data: tuple = ()               # voice: an event from the live voice (g1/voice/__init__.py)
@@ -455,12 +437,12 @@ class ScriptedUI:
 
 
 class Session:
-    """The robot in one session: built-ins through ``Moves``, routines and tasks through ``runner``
+    """The robot in one session: built-ins through ``Moves``, routines and skills through ``runner``
     (``runner(kind, name, mode, settings) -> dict``, ``cli.run_once`` on the robot), the model
     choosing for chat and speech. ``ui.confirm(question) -> bool`` asks y/N. The clock is injectable."""
 
     def __init__(self, mic, audio, moves: Moves, model, menu: dict[int, dict], *, mode: str = "standing",
-                 routines: Optional[dict] = None, tasks: Optional[dict] = None, skills: Optional[dict] = None,
+                 routines: Optional[dict] = None, skills: Optional[dict] = None,
                  runner: Optional[Callable[..., dict]] = None, ui=None, verbose: bool = False,
                  sleep: Callable[[float], None] = time.sleep, now: Callable[[], float] = time.monotonic,
                  camera_factory: Optional[Callable[[str], Any]] = None, viewer_factory: Optional[Callable] = None,
@@ -473,7 +455,6 @@ class Session:
         self.mic, self.audio, self.moves, self.model, self.menu = mic, audio, moves, model, menu
         self.mode = mode
         self.routines = {k: (v if isinstance(v, RoutineInfo) else RoutineInfo(str(v))) for k, v in (routines or {}).items()}
-        self.tasks = {k: (v if isinstance(v, TaskInfo) else TaskInfo(str(v))) for k, v in (tasks or {}).items()}
         self.skill_info = {k: (v if isinstance(v, SkillInfo) else SkillInfo(str(v))) for k, v in (skills or {}).items()}
         self.runner, self.ui = runner, ui or ScriptedUI()
         self.sim = sim                              # g1 start --sim: the session's robot is the twin
@@ -487,7 +468,7 @@ class Session:
         self.quit = threading.Event()
         self.busy = threading.Event()
         self.running = ""                       # what runs now, for the status line
-        self.listening_task = ""                # a task that hears is running: typed lines go to it (tell_task)
+        self.listening_task = ""                # a skill that hears is running: typed lines go to it (tell_task)
         self.fsm: Optional[int] = None
         self.mic_on = False                         # off at the start: /mic on handles what it hears like chat
         self.knowledge = knowledge                  # g1/knowledge.py: SOUL.md, MEMORY.md, the daily log (None: none)
@@ -497,7 +478,7 @@ class Session:
         self.viewer = None
         self.lidar = None
         self.history: list[dict] = []           # user / assistant text turns, newest last
-        self.counts = {"heard": 0, "typed": 0, "said": 0, "moves": 0, "routines": 0, "tasks": 0, "skills": 0,
+        self.counts = {"heard": 0, "typed": 0, "said": 0, "moves": 0, "routines": 0, "skills": 0,
                        "stopped": 0, "refused": 0, "ignored": 0, "remembered": 0, "looked_up": 0, "looked": 0, "errors": 0}
         self._seq = mic.seq if mic is not None else 0
         # the live voice (g1/voice/): voice_factory(instructions, tools, on_event, muted=, speaker_on=, settings=) -> a
@@ -537,21 +518,18 @@ class Session:
         if kind == "routine":
             if name not in self.routines:
                 return f"no routine {name!r} (/skills lists them)"
-        if kind == "task":
-            if name not in self.tasks:
-                return f"no task {name!r} (/skills lists them)"
         if kind == "skill":
             if name not in self.skill_info:
                 return f"no skill {name!r} (/skills lists them)"
             if self.skill_info[name].refusal:
                 return self.skill_info[name].refusal
-        if kind in ("routine", "task", "skill"):
-            modes = {"routine": self.routines, "task": self.tasks, "skill": self.skill_info}[kind][name].modes
+        if kind in ("routine", "skill"):
+            modes = {"routine": self.routines, "skill": self.skill_info}[kind][name].modes
             if self.mode not in modes:
                 return f"{kind} {name} runs in {' and '.join(modes)} mode only: /mode {modes[0]}"
             if self.runner is None:
-                return "no runner for routines and tasks"
-        if kind == "skill" and fsm and self.skill_gate is not None:
+                return "no runner for routines and skills"
+        if kind in ("routine", "skill") and fsm and self.skill_gate is not None:
             why = self.skill_gate(name, self.mode)
             if why is not None:
                 return why
@@ -579,10 +557,10 @@ class Session:
         return hits[0] if len(hits) == 1 else None
 
     def offered(self) -> tuple[dict, dict]:
-        """The routines and tasks the model is offered in this mode."""
+        """The routines and skills the model is offered in this mode."""
         routines = {n: r for n, r in self.routines.items() if self.why_not("routine", n, fsm=False) is None}
-        tasks = {n: t for n, t in self.tasks.items() if self.why_not("task", n, fsm=False) is None}
-        return routines, tasks
+        skills = {n: k for n, k in self.skill_info.items() if self.why_not("skill", n, fsm=False) is None}
+        return routines, skills
 
     def can_look_up(self) -> bool:
         """The chat model may search the web: it has ``search`` and is served by OpenRouter."""
@@ -595,8 +573,8 @@ class Session:
     def model_tools(self, *, look_up: bool = True, see: bool = True) -> list[dict]:
         if self.lesson is not None:
             return lesson_tools()
-        routines, tasks = self.offered()
-        return tools(self.menu, routines, tasks, builtins=self.mode == "standing",
+        routines, skills = self.offered()
+        return tools(self.menu, routines, skills, builtins=self.mode == "standing",
                      look_up=look_up and self.can_look_up(), see=see and self.can_see())
 
     def skills(self) -> list[str]:
@@ -607,7 +585,6 @@ class Session:
                           if self.why_not("move", str(mid), fsm=False) is None],
             "routines": [f"/routine {n}  {r.notes}" for n, r in self.routines.items()
                          if self.why_not("routine", n, fsm=False) is None],
-            "tasks": [f"/task {n}  {t.instruction}" for n, t in self.tasks.items() if self.why_not("task", n, fsm=False) is None],
             "skills": [f"/skill {n}  {_first(k.description)}" for n, k in self.skill_info.items()
                        if self.why_not("skill", n, fsm=False) is None],
         }
@@ -820,13 +797,14 @@ class Session:
         if name == "move" and self.mode == "standing" and int(args.get("move_id", -1)) in self.menu:
             self.run_skill("move", str(int(args["move_id"])), heard=text, say=str(args.get("say") or ""), chosen_by="model")
             return
-        routines, tasks = self.offered()
+        routines, skills = self.offered()
         if name == "play_routine" and args.get("name") in routines:
             self.run_skill("routine", args["name"], heard=text, say=str(args.get("say") or ""), chosen_by="model")
             return
-        if name == "run_task" and args.get("name") in tasks:
-            fill = {k: str(args.get(k) or "") for k in tasks[args["name"]].fill}
-            self.run_skill("task", args["name"], heard=text, say=str(args.get("say") or ""), chosen_by="model", fill=fill)
+        if name == "run_skill" and args.get("name") in skills:
+            fill = {k: str(args.get(k) or "") for k in skills[args["name"]].fill}
+            self.run_skill("skill", args["name"], heard=text, say=str(args.get("say") or ""), chosen_by="model",
+                           fill=fill or None, request="" if fill else text)
             return
         if name == "remember":
             self._learn(text, str(args.get("fact") or ""), str(args.get("forget") or ""), str(args.get("say") or ""))
@@ -1447,17 +1425,21 @@ class Session:
     def run_skill(self, kind: str, name: str, *, heard: str = "", say: str = "", chosen_by: str = "user",
                   fill: Optional[dict] = None, quiet: bool = False, request: str = "") -> None:
         """One skill, the one way: checked against the mode, confirmed when the model chose a move,
-        routine or task, run, and its result said. ``fill``: a task's slots (what to point at); each must be given."""
+        routine or skill, run, and its result said. ``fill``: a skill's slots (what to point at); each must be given
+        (typed, the rest of the /skill line fills its first slot)."""
         heard = heard or (f"/{kind} {name} " + " ".join((fill or {}).values()) + request).strip()
         self._refresh_fsm()
         why = self.why_not(kind, name)
-        if why is None and kind == "task":
+        if why is None and kind == "skill" and self.skill_info[name].fill:
             from g1.agent.task import clean_fill
-            fill = {k: clean_fill((fill or {}).get(k)) for k in self.tasks[name].fill}
+            slots = self.skill_info[name].fill
+            if fill is None and request:
+                fill, request = {next(iter(slots)): request}, ""
+            fill = {k: clean_fill((fill or {}).get(k)) for k in slots}
             missing = [k for k, v in fill.items() if not v]
             if missing:
-                why = (f"task {name} needs its {', '.join(missing)} (" + "; ".join(
-                    self.tasks[name].fill[k]["note"] for k in missing) + f"): /task {name} WHAT")
+                why = (f"skill {name} needs its {', '.join(missing)} (" + "; ".join(
+                    slots[k]["note"] for k in missing) + f"): /skill {name} WHAT")
         if why is not None:
             self.counts["refused"] += 1
             print(f"refused: {why}")
@@ -1496,30 +1478,18 @@ class Session:
                       quiet: bool = False, request: str = "") -> None:
         """``quiet``: nothing said after it (a lesson's cue: the lesson goes on). ``request``: what a skill
         is asked (the rest of the /skill line)."""
-        label = name + (f" ({', '.join(fill.values())})" if fill else f" ({request})" if request else "")
-        instruction = ""
-        if kind == "task":
-            from g1.agent.task import fill_instruction
-            instruction = fill_instruction(self.tasks[name].instruction, self.tasks[name].fill, fill)[0]
-        what = (f"the {name} routine ({self.routines[name].notes})" if kind == "routine"
-                else f"the skill {name}: {_first(self.skill_info[name].description)}" if kind == "skill"
-                else f"the task {name}: {instruction}")
+        label = name + (f" ({', '.join(fill.values())})" if fill else f" ({request})" if request and chosen_by == "user" else "")
         default_say = (f"I will play my {name} routine." if kind == "routine"
-                       else f"I will run my {name} skill." if kind == "skill"
-                       else f"I will {re.split(r'[.;]', instruction)[0]}.")
-        if kind == "skill":                      # its safety boundary, read and confirmed, whoever chose it
-            from g1.skills.safeguards import confirm_text
-            if say or chosen_by == "model":
-                self.speak(say or default_say)
-            if not self.ui.confirm(confirm_text(name, self.skill_info[name].safety, self.mode, self.sim)):
-                self._remember(heard, f"[skill {name}: not approved at the keyboard]")
-                if chosen_by == "model":
-                    self.speak("Okay, I will not do that.")
-                return
-        elif not self._confirm_skill(
-            kind, name, heard, say, chosen_by, default_say,
-            f"Start {what}? It takes over the arms ({self.mode} mode).",
-        ):
+                       else f"I will {_first(self.skill_info[name].description).rstrip('.').lower()}." if fill
+                       else f"I will run my {name} skill.")
+        info = self.routines[name] if kind == "routine" else self.skill_info[name]
+        from g1.skills.safeguards import confirm_text   # its safety boundary, read and confirmed, whoever chose it
+        if say or chosen_by == "model":
+            self.speak(say or default_say)
+        if not self.ui.confirm(confirm_text(name, info.safety, self.mode, self.sim)):
+            self._remember(heard, f"[{kind} {name}: not approved at the keyboard]")
+            if chosen_by == "model":
+                self.speak("Okay, I will not do that.")
             return
         self.counts[kind + "s"] += 1
         settings = {"microphone": self.mic, "camera_shared": self.camera, "speaker": self.speaker_on,
@@ -1528,10 +1498,8 @@ class Session:
             run = lambda: self.runner(kind, name, self.mode, settings, fill=fill or None, request=request,  # noqa: E731
                                       confirm=self.ui.confirm, first_motion=self.first_motion)
         else:
-            run = ((lambda: self.runner(kind, name, self.mode, settings, fill=fill)) if fill
-                   else (lambda: self.runner(kind, name, self.mode, settings)))
-        hears = ((kind == "task" and self.tasks[name].hears) or (kind == "skill" and self.skill_info[name].hears)) \
-            and self.mic is not None
+            run = lambda: self.runner(kind, name, self.mode, settings, confirm=self.ui.confirm)  # noqa: E731
+        hears = kind == "skill" and self.skill_info[name].hears and self.mic is not None
         if hears:
             self.listening_task = name
             print(f"{name} listens: say or type \"stop\" to end it (Esc stops it at once)")
@@ -1554,7 +1522,7 @@ class Session:
                 cancel()
             self.listening_task = ""
             if self.mic is not None:
-                self._seq = self.mic.seq                # what was said to the task is not chat afterwards
+                self._seq = self.mic.seq                # what was said to the skill is not chat afterwards
             self._refresh_fsm()
         if result.get("stopped"):
             self._stopped(f"{kind} {label}")
@@ -1564,13 +1532,13 @@ class Session:
             return
         if result.get("stopped"):
             self.speak("I stopped.")
-        elif kind in ("task", "skill") and result.get("summary"):
+        elif kind == "skill" and result.get("summary"):
             self.speak(str(result["summary"]))
         else:
             self.speak("Done." if result.get("ok") else "That did not go as planned.")
 
     def tell_task(self, text: str) -> bool:
-        """A line typed while a task that hears runs: it hears it as if said (True), else False."""
+        """A line typed while a skill that hears runs: it hears it as if said (True), else False."""
         if not self.listening_task or self.mic is None:
             return False
         self.mic.typed(text)
@@ -1624,8 +1592,8 @@ class Session:
         if self.mode == "gantry":
             question = "Is the robot hanging in the gantry (feet just touching or off the floor)?"
         else:
-            question = ("Is the robot standing on its own feet, area clear, spotter and remote ready? Moves, "
-                        "routines and tasks the model chooses are asked each time.")
+            question = ("Is the robot standing on its own feet, area clear, spotter and remote ready? Moves the "
+                        "model chooses are asked each time; routines and skills show their safety.md and are asked each time.")
         bring_up = BRING_UP[self.mode]
         up = self.fsm in bring_up and self.fsm != bring_up[-1]
         if up:
@@ -1794,7 +1762,7 @@ class Session:
         self.speaker_on = on
         if self.live:
             self.voice.speaker(on)
-        print("speaker on: replies are said out loud" if on else "speaker off: replies only here (tasks' say too)")
+        print("speaker on: replies are said out loud" if on else "speaker off: replies only here (skills' say too)")
 
     def set_camera(self, on: bool) -> None:
         if on == (self.camera is not None):
@@ -1817,7 +1785,7 @@ class Session:
             return
         url = self.viewer.url if self.viewer is not None else "(no view)"
         print(f"camera on: {url}  (from a laptop: ssh -L {getattr(self.viewer, 'port', '')}:127.0.0.1:"
-              f"{getattr(self.viewer, 'port', '')} unitree@<the Jetson>); tasks use it too")
+              f"{getattr(self.viewer, 'port', '')} unitree@<the Jetson>); skills use it too")
 
     def _stop_camera(self) -> None:
         if self.viewer is not None:
@@ -1865,10 +1833,6 @@ class Session:
             self.chat(cmd.text, "heard")
         elif n == "routine":
             self.run_skill(n, a[0] if a else "")
-        elif n == "task":
-            name = a[0] if a else ""
-            slots = self.tasks[name].fill if name in self.tasks else {}
-            self.run_skill(n, name, fill={k: cmd.text for k in slots} if slots else None)
         elif n == "skill":
             self.run_skill(n, a[0] if a else "", request=cmd.text)
         elif n == "move":
@@ -1963,31 +1927,30 @@ class Session:
 
 
 def robot_runner(*, ask: bool = False, sim: bool = False, twin=None) -> Callable[..., dict]:
-    """Runs a routine, task or skill on the robot through ``cli.run_once`` in the session's mode, with its
+    """Runs a routine or skill on the robot through ``cli.run_once`` in the session's mode, with its
     microphone and camera, kept unreviewed (no questions mid-session). ``sim``: on the session's
     ``twin`` (g1 start --sim), recorded and scored as a --sim run."""
     def run(kind: str, name: str, mode: str, settings: dict, fill: Optional[dict] = None, request: str = "",
             confirm: Optional[Callable[[str], bool]] = None, first_motion=None) -> dict:
+        from pathlib import Path
         from g1 import routines
-        from g1.agent.task import find, load_task
         from g1.cli import run_once
+        from g1.skills import safeguards, skill as skills
         extra = {}
-        skill_version = None
         if kind == "skill":
-            from g1.skills import safeguards, skill as skills
             from g1.skills.runner import skill_spec
             sk = skills.load_skill(skills.find(name))
             skill_version = safeguards.version(sk)
             spec = skill_spec(sk, request=request, fill=fill)
             extra.update(confirm=confirm, first_motion=first_motion)
         else:
-            spec = routines.run_spec(name) if kind == "routine" else load_task(find(name), fill=fill)
+            spec = routines.run_spec(name)
+            skill_version = safeguards.version(skills.load_skill(spec["dir"])) if (Path(spec["dir"]) / "SKILL.md").is_file() else None
         code, folder = run_once(spec, sim=sim, mode=mode, ask=ask, settings=settings, twin=twin, **extra)
-        if kind == "skill" and not sim and mode == "gantry" and code == 0 and folder is not None and confirm is not None:
-            from g1.skills import safeguards
+        if not sim and mode == "gantry" and code == 0 and folder is not None and confirm is not None:
             if confirm(f"Did {name} do what it should, hanging in the gantry? y records its robot gantry pass "
                        "(it may then run standing)"):
-                if safeguards.record_pass(skills.load_skill(skills.find(name)), "robot", "gantry", folder, "human",
+                if safeguards.record_pass(skills.load_skill(spec["dir"]), "robot", "gantry", folder, "human",
                                           expected_version=skill_version) is None:
                     print(f"robot gantry pass not recorded for {name}: skill files changed during the run")
         return result_of(code, folder)

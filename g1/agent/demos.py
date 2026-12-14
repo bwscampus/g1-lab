@@ -1,6 +1,6 @@
 """In-context demos: successful past runs of a task, shown to the model when the task runs again.
 
-    tasks/<name>/demos/<run>/
+    skills/<name>/demos/<run>/
         demo.json       the steps as the model lived them: each tool call (with its note) and the
                         result the model saw next; which env, who judged it a success
         step_NNNN.png   the camera frames those steps decided on
@@ -57,8 +57,8 @@ def _observation(step: dict) -> dict:
 
 
 def promote(run_dir: str | Path) -> Path:
-    """Make a successful run a demo of its task: ``tasks/<task>/demos/<run>/``. Refuses a run that
-    is not a success judged by the twin or a person, or that is not under its task's ``runs/``."""
+    """Make a successful run a demo of its skill: ``skills/<name>/demos/<run>/``. Refuses a run that
+    is not a success judged by the twin or a person, or that is not under its skill's ``runs/``."""
     run = Path(run_dir)
     try:
         summary = json.loads((run / "summary.json").read_text(encoding="utf-8"))
@@ -68,7 +68,7 @@ def promote(run_dir: str | Path) -> Path:
         raise DemoError(f"{run.name}: a demo is a success judged by the twin or a person; this run is "
                         f"{summary.get('outcome')} ({summary.get('outcome_source')})")
     if run.parent.name != "runs" or run.parent.parent.name != summary.get("task"):
-        raise DemoError(f"{run}: not under tasks/{summary.get('task')}/runs/")
+        raise DemoError(f"{run}: not under skills/{summary.get('task')}/runs/")
     if not summary.get("instruction"):
         raise DemoError(f"{run.name}: not a task run (no instruction)")
     files = sorted(run.glob("step_*.json"))
