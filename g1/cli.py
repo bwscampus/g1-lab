@@ -251,8 +251,11 @@ def run_once(task: dict, *, sim: bool, mode: Optional[str], view: bool = False, 
     skill_version = None
     if is_skill(task):
         from g1.skills import safeguards
-        from g1.skills.skill import load_skill
-        sk = load_skill(task["dir"])
+        from g1.skills.skill import SkillError, load_skill
+        try:
+            sk = load_skill(task["dir"])
+        except SkillError as e:
+            raise SystemExit(str(e)) from None
         skill_version = safeguards.version(sk)
         if not sim and (why := safeguards.robot_refusal(sk, mode)) is not None:
             raise SystemExit(why)

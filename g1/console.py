@@ -435,9 +435,14 @@ def open_session(mode: str, *, sim: bool, stack, iface: Optional[str] = None, kn
     from g1.envs.moves import connect
     from g1.microphone import subscribe
     from g1.session import Session, robot_runner, routine_menu, skill_menu, talk_menu
+    from g1.skills.skill import validation_unavailable
     from g1.vlm import VLMClient
     verbose = os.environ.get("G1_VERBOSE", "") not in ("", "0")
-    routines, skills = routine_menu(), skill_menu()
+    if why := validation_unavailable():
+        print(f"warning: {why}")
+        routines, skills = {}, {}
+    else:
+        routines, skills = routine_menu(), skill_menu()
     twin = None
     if sim:
         from g1.twin.main import TwinProcess
