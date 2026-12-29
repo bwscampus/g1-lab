@@ -29,16 +29,24 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shlex
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-import yaml
 from jsonschema import Draft202012Validator
 
 from g1.agent.task import SCHEMA as TASK_SCHEMA
 from g1.core import limits
+
+try:
+    import yaml
+except ModuleNotFoundError as e:
+    if e.name != "yaml":
+        raise
+    yaml = None
 
 ROOT = limits.ROOT
 DIR = ROOT / "skills"
@@ -272,8 +280,18 @@ def files_sha256(folder: Path | str, *, exclude: Iterable[str] = ()) -> str:
     return h.hexdigest()
 
 
+def validation_unavailable() -> Optional[str]:
+    """Why skills cannot be validated in this installation (None: they can)."""
+    if yaml is None:
+        return ("skills and routines need PyYAML to validate SKILL.md; run "
+                f"{shlex.quote(sys.executable)} -m pip install PyYAML and restart g1")
+    return None
+
+
 def validate(folder: Path | str, *, repository_root: bool = False) -> tuple[list[str], list[str], Optional[dict], str, dict]:
     """Every error and warning in a skill folder, with its frontmatter, body and g1.json."""
+    if why := validation_unavailable():
+        return [why], [], None, "", {}
     folder = Path(folder)
     if not folder.is_dir():
         return [f"no folder {folder}"], [], None, "", {}

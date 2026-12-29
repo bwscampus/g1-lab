@@ -510,6 +510,10 @@ class Session:
     def why_not(self, kind: str, name: str = "", *, fsm: bool = True) -> Optional[str]:
         """Why ``kind name`` may not run now (None: it may). ``fsm=False``: what the mode allows, whatever
         FSM the robot is in now (the menus: a skill switches the FSM it needs when it runs)."""
+        if kind in ("routine", "skill"):
+            from g1.skills.skill import validation_unavailable
+            if why := validation_unavailable():
+                return why
         if kind == "move":
             if self.mode != "standing":
                 return "built-in moves need standing mode: /mode standing"

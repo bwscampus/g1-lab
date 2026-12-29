@@ -81,7 +81,12 @@ teardown's `GetFsmId` failed the same way.
 Set up the Jetson once: the repo and `pip install -e .` in a Python 3.10 env with
 `unitree_sdk2py`, and `.env` with `UNITREE_IFACE=eth0` (the interface name: GStreamer joins the
 multicast on it) and the model's key. `UNITREE_ROBOT_IP` and `UNITREE_AES_128_KEY` are not
-needed there. Run from a laptop over Wi-Fi and watch through a tunnel:
+needed there. After pulling changes to `pyproject.toml`, run `python -m pip install -e .` again
+in that environment from the repo root. `git pull` alone does not install new dependencies.
+Without PyYAML, `g1 start` still opens, but skills and routines stay off until you install it
+and restart: both require validation of `SKILL.md`.
+
+Run from a laptop over Wi-Fi and watch through a tunnel:
 
 ```
 ssh -L 8765:127.0.0.1:8765 unitree@<the Jetson's Wi-Fi address>

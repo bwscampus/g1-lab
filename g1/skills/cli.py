@@ -10,7 +10,7 @@ import argparse
 import sys
 
 from g1.core import limits
-from g1.skills.skill import DIR, SkillError, find, load_skill, skill_names, validate
+from g1.skills.skill import DIR, SkillError, find, load_skill, skill_names, validate, validation_unavailable
 
 TESTS_TIMEOUT = limits.get("skill_tests_timeout_s")
 
@@ -69,6 +69,9 @@ def main(argv: list[str]) -> int:
     chk = sub.add_parser("check", help="validate a skill, build its venv, run its offline tests")
     chk.add_argument("name")
     args = p.parse_args(argv)
+    if why := validation_unavailable():
+        print(f"error: {why}", file=sys.stderr)
+        return 1
     try:
         if args.what == "list":
             return list_skills()
